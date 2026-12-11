@@ -42,6 +42,11 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   avvik utenfor vinduet varsles i UI + companion apps + fyrer
   `church_heating_manual_change`. Manuell endring **respekteres** —
   normal plan gjenopptas ved neste modusskifte.
+- **Leveringsvarsling**: hvis climate-entiteten er utilgjengelig, mangler
+  eller en kommando feiler (f.eks. DeviReg frakoblet), varsles brukeren i
+  UI + companion apps + `church_heating_delivery_issue` — én gang per
+  feil-episode, med «i drift igjen»-bekreftelse når det ordner seg.
+  Retry skjer automatisk hvert 60. sekund inntil leveringen lykkes.
 - Flere overlappende hendelser på samme sted: varm til den **sist** slutter.
 - **Tette arrangementer**: vinduer som møtes/overlapper (f.eks. arrangement
   onsdag 12–16 og torsdag 12–16 med 24 t lead) flettes til ett uavbrutt

@@ -15,6 +15,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -36,6 +37,7 @@ from .ics import Event, parse_events
 from .schedule import compute_state, evaluate_reported
 
 MANUAL_EVENT = "church_heating_manual_change"
+DELIVERY_EVENT = "church_heating_delivery_issue"
 PENDING_GRACE_SECONDS = 900  # 15 min overføringsvindu etter egen kommando
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,6 +59,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self.states: dict[str, dict[str, Any]] = {}
         self.pending_apply: dict[str, tuple[float, datetime]] = {}
         self.notified_manual: dict[str, tuple[float | None, str | None]] = {}
+        self.notified_delivery: dict[str, str] = {}
         self._unsub_timer: asyncio.TimerHandle | None = None
         self._unsub_climate_listeners = None
         update_interval = timedelta(
@@ -124,41 +127,54 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
     async def _apply(
         self, mapping: dict[str, Any], state: dict[str, Any]
     ) -> bool:
-        """Bruk setpunkt; returner False hvis climate-entiteten mangler."""
+        """Bruk setpunkt; returner False hvis levering til climate feilet."""
         entity_id = mapping[CONF_CLIMATE_ENTITY]
         mid = mapping[CONF_MAPPING_ID]
         mode = state["mode"]
         temp = state["target_temp"]
 
-        last = self.last_applied.get(entity_id)
-        if last == (mode, temp):
-            return True
-
-        prev = self.last_applied.get(entity_id)
         entity_state = self.hass.states.get(entity_id)
         if entity_state is None:
-            _LOGGER.warning(
-                "%s: climate-entitet %s finnes ikke (mapping %s) — prøver igjen om 60 s",
-                self.entry.title,
-                entity_id,
-                mid,
+            self._notify_delivery_issue(
+                mapping, "climate-entiteten finnes ikke i Home Assistant"
+            )
+            return False
+        if entity_state.state in ("unavailable", "unknown"):
+            self._notify_delivery_issue(
+                mapping, "climate-entiteten er utilgjengelig"
             )
             return False
 
+        last = self.last_applied.get(entity_id)
+        if last == (mode, temp):
+            # Allerede kommandert — men hvis vi nylig varslet en leverings-
+            # feil, bekreft at alt er i drift igjen
+            if entity_id in self.notified_delivery:
+                self._notify_delivery_ok(mapping)
+            return True
+
+        prev = last
+
         # Komfort: sørg for at thermostaten er i heat-modus før setpunkt
-        if mode == "komfort" and entity_state.state == "off":
+        try:
+            if mode == "komfort" and entity_state.state == "off":
+                await self.hass.services.async_call(
+                    "climate",
+                    "set_hvac_mode",
+                    {"entity_id": entity_id, "hvac_mode": "heat"},
+                    blocking=True,
+                )
             await self.hass.services.async_call(
                 "climate",
-                "set_hvac_mode",
-                {"entity_id": entity_id, "hvac_mode": "heat"},
+                "set_temperature",
+                {"entity_id": entity_id, "temperature": temp},
                 blocking=True,
             )
-        await self.hass.services.async_call(
-            "climate",
-            "set_temperature",
-            {"entity_id": entity_id, "temperature": temp},
-            blocking=True,
-        )
+        except (HomeAssistantError, asyncio.TimeoutError) as err:
+            self._notify_delivery_issue(
+                mapping, f"kommandoen feilet: {err}"
+            )
+            return False
         self.last_applied[entity_id] = (mode, temp)
         # Pending-apply-vindu: rapporter som matcher temp bekrefter kommandoen;
         # avvik innenfor grace-vinduet er ekko/overføring, ikke manuell endring
@@ -177,8 +193,6 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         new_state = event.data.get("new_state")
         if new_state is None:
             return
-        if new_state.state in ("unavailable", "unknown"):
-            return
         mapping = next(
             (
                 m
@@ -188,6 +202,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             None,
         )
         if mapping is None:
+            return
+        if new_state.state in ("unavailable", "unknown"):
+            # Entiteten rapporterer ikke lenger — brukeren må få vite det
+            self._notify_delivery_issue(
+                mapping, "climate-entiteten er utilgjengelig"
+            )
             return
 
         reported_temp = new_state.attributes.get("temperature")
@@ -219,6 +239,89 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self._announce_manual_change(
             mapping, expected_mode, expected_temp, reported_temp, reported_hvac
         )
+
+    def _notify_delivery_issue(self, mapping: dict[str, Any], detail: str) -> None:
+        """Varsle om at klima-entiteten ikke kan oppdateres/lese (throttlet)."""
+        entity_id = mapping[CONF_CLIMATE_ENTITY]
+        mid = mapping[CONF_MAPPING_ID]
+        location = mapping[CONF_LOCATION]
+        if self.notified_delivery.get(entity_id) == detail:
+            return  # samme episode allerede varslet
+        self.notified_delivery[entity_id] = detail
+        msg = (
+            f"🚨 {location}: Kirkevarme kan ikke oppdatere klima-entiteten — "
+            f"{detail}. Oppfølgingen er MIDLERDIGTIDIG STANSET for stedet og "
+            "prøves igjen automatisk (60 s intervall). Frostvernet er ikke garantert."
+        )
+        tittel = f"Kirkevarme: leveringsfeil {location}"
+        _LOGGER.warning("%s: %s", self.entry.title, msg)
+        self.hass.bus.async_fire(
+            DELIVERY_EVENT,
+            {
+                "location": location,
+                "mapping_id": mid,
+                "climate_entity": entity_id,
+                "detail": detail,
+            },
+        )
+        self._push_notification(
+            tittel,
+            msg,
+            notification_id=f"church_heating_delivery_{mid}",
+            tag=f"church_heating_delivery_{mid}",
+        )
+
+    def _notify_delivery_ok(self, mapping: dict[str, Any]) -> None:
+        """Bekreft at klima-entiteten er i drift igjen etter leveringsfeil."""
+        entity_id = mapping[CONF_CLIMATE_ENTITY]
+        mid = mapping[CONF_MAPPING_ID]
+        location = mapping[CONF_LOCATION]
+        detail = self.notified_delivery.pop(entity_id, None)
+        if detail is None:
+            return
+        msg = (
+            f"✅ {location}: klima-entiteten er i drift igjen "
+            f"(tidligere problem: {detail}). Normal oppfølging fortsetter."
+        )
+        tittel = f"Kirkevarme: {location} i drift igjen"
+        _LOGGER.info("%s: %s", self.entry.title, msg)
+        self._push_notification(
+            tittel,
+            msg,
+            notification_id=f"church_heating_delivery_{mid}",
+            tag=f"church_heating_delivery_{mid}",
+        )
+
+    def _push_notification(
+        self, tittel: str, msg: str, notification_id: str, tag: str
+    ) -> None:
+        """Persistent notification + push til alle companion apps."""
+        self.hass.async_create_task(
+            self.hass.services.async_call(
+                "persistent_notification",
+                "create",
+                {
+                    "title": tittel,
+                    "message": msg,
+                    "notification_id": notification_id,
+                },
+                blocking=False,
+            )
+        )
+        mobile_targets = [
+            name
+            for name in self.hass.services.async_services().get("notify", {})
+            if name.startswith("mobile_app_")
+        ]
+        for target in mobile_targets:
+            self.hass.async_create_task(
+                self.hass.services.async_call(
+                    "notify",
+                    target,
+                    {"title": tittel, "message": msg, "data": {"tag": tag}},
+                    blocking=False,
+                )
+            )
 
     def _announce_manual_change(
         self,
@@ -260,36 +363,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 "reported_hvac": reported_hvac,
             },
         )
-        self.hass.async_create_task(
-            self.hass.services.async_call(
-                "persistent_notification",
-                "create",
-                {
-                    "title": tittel,
-                    "message": msg,
-                    "notification_id": f"church_heating_manual_{mid}",
-                },
-                blocking=False,
-            )
+        self._push_notification(
+            tittel,
+            msg,
+            notification_id=f"church_heating_manual_{mid}",
+            tag=f"church_heating_manual_{mid}",
         )
-        mobile_targets = [
-            name
-            for name in self.hass.services.async_services().get("notify", {})
-            if name.startswith("mobile_app_")
-        ]
-        for target in mobile_targets:
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    "notify",
-                    target,
-                    {
-                        "title": tittel,
-                        "message": msg,
-                        "data": {"tag": f"church_heating_manual_{mid}"},
-                    },
-                    blocking=False,
-                )
-            )
 
     @callback
     def async_register_climate_listeners(self) -> None:
@@ -347,42 +426,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             tittel = f"Kirkevarme: {location} ned"
 
         # Samme notification_id per sted → kortet oppdateres i stedet for å dupliseres
-        self.hass.async_create_task(
-            self.hass.services.async_call(
-                "persistent_notification",
-                "create",
-                {
-                    "title": tittel,
-                    "message": msg,
-                    "notification_id": f"church_heating_{mapping[CONF_MAPPING_ID]}",
-                },
-                blocking=False,
-            )
+        self._push_notification(
+            tittel,
+            msg,
+            notification_id=f"church_heating_{mapping[CONF_MAPPING_ID]}",
+            tag=f"church_heating_{mapping[CONF_MAPPING_ID]}",
         )
-
-        # Push til alle registrerte companion apps (mobile_app_*-tjenester).
-        # Tag per sted → varselet erstatter seg selv på telefonen (som
-        # notification_id gjør for kortet i UI-en).
-        tag = f"church_heating_{mapping[CONF_MAPPING_ID]}"
-        mobile_targets = [
-            name
-            for name in self.hass.services.async_services().get("notify", {})
-            if name.startswith("mobile_app_")
-        ]
-        for target in mobile_targets:
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    "notify",
-                    target,
-                    {"title": tittel, "message": msg, "data": {"tag": tag}},
-                    blocking=False,
-                )
-            )
-        if not mobile_targets:
-            _LOGGER.debug(
-                "%s: ingen companion apps registrert — push hoppet over",
-                self.entry.title,
-            )
 
     @property
     def _tz(self):

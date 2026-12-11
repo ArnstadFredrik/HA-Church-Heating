@@ -166,19 +166,20 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                 m for m in mappings if m[CONF_MAPPING_ID] not in to_remove
             ]
             return self._save(mappings)
-        choices = {
-            m[CONF_MAPPING_ID]: (
-                f"{m[CONF_LOCATION]} → {m[CONF_CLIMATE_ENTITY]}"
-            )
+        choices = [
+            {
+                "value": m[CONF_MAPPING_ID],
+                "label": f"{m[CONF_LOCATION]} → {m[CONF_CLIMATE_ENTITY]}",
+            }
             for m in mappings
-        }
+        ]
         return self.async_show_form(
             step_id="remove_location",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_MAPPINGS): SelectSelector(
                         SelectSelectorConfig(
-                            options=list(choices.keys()),
+                            options=choices,
                             multiple=True,
                             mode=SelectSelectorMode.DROPDOWN,
                         )
@@ -186,7 +187,10 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                 }
             ),
             description_placeholders={
-                "choices": "\n".join(choices.values()),
+                "choices": "\n".join(
+                    f"{m[CONF_LOCATION]} → {m[CONF_CLIMATE_ENTITY]}"
+                    for m in mappings
+                ),
             },
         )
 

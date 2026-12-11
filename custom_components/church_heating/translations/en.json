@@ -20,8 +20,21 @@
         "title": "Church heating",
         "menu_options": {
           "add_location": "Add location (map to climate)",
+          "edit_location": "Edit location (temperatures, lead time, climate)",
           "remove_location": "Remove location",
           "feed_settings": "Edit feed settings"
+        }
+      },
+      "edit_location": {
+        "title": "Edit location",
+        "description": "Change the settings for this location. The heating schedule is recalculated immediately.",
+        "data": {
+          "mapping_id": "Location to edit",
+          "location": "Location (text from LOCATION field)",
+          "climate_entity": "Climate entity (DeviReg)",
+          "comfort_temp": "Comfort temperature during event (°C)",
+          "eco_temp": "Eco/frost temperature outside events (°C)",
+          "lead_hours": "Heating starts (hours before event)"
         }
       },
       "add_location": {

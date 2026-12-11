@@ -14,6 +14,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -75,6 +76,13 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
         self._attr_unique_id = f"{entry.entry_id}-{self._mid}-{self._suffix}"
         self._attr_translation_key = self._suffix
         self._attr_translation_placeholders = {"location": mapping[CONF_LOCATION]}
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}-{self._mid}")},
+            name=mapping[CONF_LOCATION],
+            manufacturer="Kirkevarme",
+            model="Varmestyrt sted",
+            via_device=(DOMAIN, entry.entry_id),
+        )
 
     def _state(self) -> dict[str, Any] | None:
         return self.coordinator.states.get(self._mid)

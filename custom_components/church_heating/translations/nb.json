@@ -20,8 +20,21 @@
         "title": "Kirkevarme",
         "menu_options": {
           "add_location": "Legg til sted (mapping til climate)",
+          "edit_location": "Rediger sted (temperaturer, lead-tid, climate)",
           "remove_location": "Fjern sted",
           "feed_settings": "Endre feedinnstillinger"
+        }
+      },
+      "edit_location": {
+        "title": "Rediger sted",
+        "description": "Endre innstillingene for stedet. Oppvarmingsvinduet beregnes på nytt umiddelbart.",
+        "data": {
+          "mapping_id": "Sted som skal redigeres",
+          "location": "Sted (tekst fra LOCATION-feltet)",
+          "climate_entity": "Climate-entitet (DeviReg)",
+          "comfort_temp": "Komforttemperatur under arrangement (°C)",
+          "eco_temp": "Øko/frost-temperatur utenfor arrangement (°C)",
+          "lead_hours": "Oppvarming starter (timer før arrangement)"
         }
       },
       "add_location": {

@@ -126,11 +126,79 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
 
     def __init__(self) -> None:
         self._pending: dict[str, Any] | None = None
+        self._edit_id: str | None = None
 
     async def async_step_init(self, user_input=None) -> FlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_location", "remove_location", "feed_settings"],
+            menu_options=[
+                "add_location",
+                "edit_location",
+                "remove_location",
+                "feed_settings",
+            ],
+        )
+
+    async def async_step_edit_location(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        merged = merged_entry_data(self.config_entry)
+        mappings = list(merged.get(CONF_MAPPINGS, []))
+        if not mappings:
+            return self.async_abort(reason="no_mappings")
+
+        # Steg 1: velg hvilket sted som skal redigeres
+        if self._edit_id is None:
+            if user_input is not None:
+                self._edit_id = user_input["mapping_id"]
+                return await self.async_step_edit_location()
+            choices = [
+                {
+                    "value": m[CONF_MAPPING_ID],
+                    "label": f"{m[CONF_LOCATION]} → {m[CONF_CLIMATE_ENTITY]}",
+                }
+                for m in mappings
+            ]
+            return self.async_show_form(
+                step_id="edit_location",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required("mapping_id"): SelectSelector(
+                            SelectSelectorConfig(
+                                options=choices,
+                                multiple=False,
+                                mode=SelectSelectorMode.DROPDOWN,
+                            )
+                        )
+                    }
+                ),
+            )
+
+        target = next(
+            (m for m in mappings if m[CONF_MAPPING_ID] == self._edit_id), None
+        )
+        if target is None:
+            self._edit_id = None
+            return self.async_abort(reason="no_mappings")
+
+        # Steg 2: forhåndsfylt skjema; lagre erstatter mappingen (samme id)
+        if user_input is not None and CONF_LOCATION in user_input:
+            updated = {
+                CONF_MAPPING_ID: target[CONF_MAPPING_ID],
+                CONF_LOCATION: user_input[CONF_LOCATION],
+                CONF_CLIMATE_ENTITY: user_input[CONF_CLIMATE_ENTITY],
+                CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
+                CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
+                CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+            }
+            mappings = [
+                updated if m[CONF_MAPPING_ID] == self._edit_id else m
+                for m in mappings
+            ]
+            self._edit_id = None
+            return self._save(mappings)
+        return self.async_show_form(
+            step_id="edit_location", data_schema=_mapping_schema(target)
         )
 
     async def async_step_add_location(

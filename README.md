@@ -72,6 +72,18 @@ automasjoner):
 - **«Varmeplan»** — syntetiske hendelser som viser selve oppvarmingsvinduet:
   fra `lead_hours` før arrangementsstart til slutt («🔥 Bakke – komfort 21 °C»).
 
+## Enheter på integrasjonssiden
+
+Per feed-oppføring vises nå **enheter (devices)** i stedet for en flat liste
+med entiteter:
+
+- **«Kirkevarme-feed»** — kalenderne (Kirkearrangementer + Varmeplan)
+- **Én enhet per sted** (f.eks. «Bakke») — stedets fire sensorer samlet,
+  nestet under feed-enheten
+
+Flere feeds (én per lokasjon) er også støttet: legg til integrasjonen på
+nytt med neste feed-URL, så får du en oppføring per bygg med egne steder.
+
 ## Utvikling
 
 Lokal verifisering krever ingen HA-instans:

@@ -1,7 +1,5 @@
 {
   "name": "Kirkevarme",
   "render_readme": true,
-  "homeassistant": {
-    "min_version": "2024.6.0"
-  }
+  "homeassistant": "2024.6.0"
 }

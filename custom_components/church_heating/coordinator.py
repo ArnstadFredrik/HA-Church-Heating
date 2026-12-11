@@ -8,9 +8,12 @@ from typing import Any
 
 import aiohttp
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, Event, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -30,7 +33,10 @@ from .const import (
     merged_entry_data,
 )
 from .ics import Event, parse_events
-from .schedule import compute_state
+from .schedule import compute_state, evaluate_reported
+
+MANUAL_EVENT = "church_heating_manual_change"
+PENDING_GRACE_SECONDS = 900  # 15 min overføringsvindu etter egen kommando
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,7 +55,10 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self.entry = entry
         self.last_applied: dict[str, tuple[str, float]] = {}
         self.states: dict[str, dict[str, Any]] = {}
+        self.pending_apply: dict[str, tuple[float, datetime]] = {}
+        self.notified_manual: dict[str, tuple[float | None, str | None]] = {}
         self._unsub_timer: asyncio.TimerHandle | None = None
+        self._unsub_climate_listeners = None
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -151,11 +160,148 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             blocking=True,
         )
         self.last_applied[entity_id] = (mode, temp)
+        # Pending-apply-vindu: rapporter som matcher temp bekrefter kommandoen;
+        # avvik innenfor grace-vinduet er ekko/overføring, ikke manuell endring
+        self.pending_apply[entity_id] = (temp, dt_util.now())
+        self.notified_manual.pop(entity_id, None)
         _LOGGER.debug(
             "%s: %s → %s (%.1f °C)", self.entry.title, entity_id, mode, temp
         )
         self._announce_transition(mapping, state, prev is not None)
         return True
+
+    @callback
+    def _async_on_climate_change(self, event: Event) -> None:
+        """Klima-entiteten endret seg — sjekk for eksterne (manuelle) endringer."""
+        entity_id = event.data["entity_id"]
+        new_state = event.data.get("new_state")
+        if new_state is None:
+            return
+        if new_state.state in ("unavailable", "unknown"):
+            return
+        mapping = next(
+            (
+                m
+                for m in self.mappings
+                if m[CONF_CLIMATE_ENTITY] == entity_id
+            ),
+            None,
+        )
+        if mapping is None:
+            return
+
+        reported_temp = new_state.attributes.get("temperature")
+        reported_hvac = new_state.state
+        now = dt_util.now()
+        expected = self.last_applied.get(entity_id)
+        expected_mode, expected_temp = expected if expected else (None, None)
+
+        external, new_pending = evaluate_reported(
+            expected_mode,
+            expected_temp,
+            self.pending_apply.get(entity_id),
+            reported_temp,
+            reported_hvac,
+            now,
+            PENDING_GRACE_SECONDS,
+        )
+        if new_pending is None:
+            self.pending_apply.pop(entity_id, None)
+        else:
+            self.pending_apply[entity_id] = new_pending
+
+        if not external:
+            return
+        signature = (reported_temp, reported_hvac)
+        if self.notified_manual.get(entity_id) == signature:
+            return  # allerede varslet om akkurat denne endringen
+        self.notified_manual[entity_id] = signature
+        self._announce_manual_change(
+            mapping, expected_mode, expected_temp, reported_temp, reported_hvac
+        )
+
+    def _announce_manual_change(
+        self,
+        mapping: dict[str, Any],
+        expected_mode: str | None,
+        expected_temp: float | None,
+        reported_temp: float | None,
+        reported_hvac: str | None,
+    ) -> None:
+        """Varsle om ekstern endring av klima-entiteten under aktiv periode."""
+        location = mapping[CONF_LOCATION]
+        mid = mapping[CONF_MAPPING_ID]
+        forventet_txt = f"{expected_temp:.1f} °C" if expected_temp is not None else "?"
+        if reported_hvac == "off":
+            endret_txt = "thermostaten er skrudd helt AV"
+        else:
+            endret_txt = (
+                f"setpunkt endret til {reported_temp:.1f} °C"
+                if reported_temp is not None
+                else "tilstand endret"
+            )
+        msg = (
+            f"⚠️ {location}: ekstern endring oppdaget mens oppfølgingen er aktiv — "
+            f"{endret_txt} (Kirkevarme forventet {forventet_txt}). "
+            "Endringen respekteres; normal plan gjenopptas ved neste modusskifte."
+        )
+        tittel = f"Kirkevarme: manuell endring på {location}"
+        _LOGGER.info("%s: %s", self.entry.title, msg)
+
+        self.hass.bus.async_fire(
+            MANUAL_EVENT,
+            {
+                "location": location,
+                "mapping_id": mid,
+                "climate_entity": mapping[CONF_CLIMATE_ENTITY],
+                "expected_mode": expected_mode,
+                "expected_temp": expected_temp,
+                "reported_temp": reported_temp,
+                "reported_hvac": reported_hvac,
+            },
+        )
+        self.hass.async_create_task(
+            self.hass.services.async_call(
+                "persistent_notification",
+                "create",
+                {
+                    "title": tittel,
+                    "message": msg,
+                    "notification_id": f"church_heating_manual_{mid}",
+                },
+                blocking=False,
+            )
+        )
+        mobile_targets = [
+            name
+            for name in self.hass.services.async_services().get("notify", {})
+            if name.startswith("mobile_app_")
+        ]
+        for target in mobile_targets:
+            self.hass.async_create_task(
+                self.hass.services.async_call(
+                    "notify",
+                    target,
+                    {
+                        "title": tittel,
+                        "message": msg,
+                        "data": {"tag": f"church_heating_manual_{mid}"},
+                    },
+                    blocking=False,
+                )
+            )
+
+    @callback
+    def async_register_climate_listeners(self) -> None:
+        """Lytt på klima-entitetene for eksterne endringer (én gang per entry)."""
+        if self._unsub_climate_listeners is not None:
+            return
+        entity_ids = [m[CONF_CLIMATE_ENTITY] for m in self.mappings]
+        if not entity_ids:
+            return
+        self._unsub_climate_listeners = async_track_state_change_event(
+            self.hass, entity_ids, self._async_on_climate_change
+        )
 
     def _announce_transition(
         self, mapping: dict[str, Any], state: dict[str, Any], reapply: bool
@@ -274,6 +420,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if self._unsub_timer is not None:
             self._unsub_timer()
             self._unsub_timer = None
+        if self._unsub_climate_listeners is not None:
+            self._unsub_climate_listeners()
+            self._unsub_climate_listeners = None
         await super().async_shutdown()
 
 

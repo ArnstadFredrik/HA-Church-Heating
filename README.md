@@ -36,6 +36,12 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   poll-intervall.
 - Setpunkt sendes bare når ønsket (modus, temp) avviker fra siste kommando —
   DeviReg rapporterer romtemperatur, ikke setpunkt, så ingen state-sjekk.
+- **Eksterne endringer oppdages**: state-listener på hver climate-entitet
+  sammenligner rapportert setpunkt/hvac med siste kommando. Egen kommando
+  åpner et 15 min pending-apply-vindu (ekko/overføring ignoreres);
+  avvik utenfor vinduet varsles i UI + companion apps + fyrer
+  `church_heating_manual_change`. Manuell endring **respekteres** —
+  normal plan gjenopptas ved neste modusskifte.
 - Flere overlappende hendelser på samme sted: varm til den **sist** slutter.
 - **Tette arrangementer**: vinduer som møtes/overlapper (f.eks. arrangement
   onsdag 12–16 og torsdag 12–16 med 24 t lead) flettes til ett uavbrutt

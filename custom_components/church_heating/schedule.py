@@ -90,3 +90,41 @@ def compute_state(
         "next_event": None,
         "next_change": None,
     }
+
+
+def evaluate_reported(
+    expected_mode: str | None,
+    expected_temp: float | None,
+    pending: tuple[float, datetime] | None,
+    reported_temp: float | None,
+    reported_hvac: str | None,
+    now: datetime,
+    grace_seconds: float = 900,
+) -> tuple[bool, tuple[float, datetime] | None]:
+    """Vurder rapportert klimatilstand mot det vi kommanderte.
+
+    Returnerer (external_change, ny_pending).
+
+    - pending = (forventet temp, tidsstempel) etter vår egen kommando:
+      rapporter som matcher bekrefter og tømmer; avvik innenfor
+      grace-vinduet behandles som ekko/overføring og ignoreres; etter
+      utløp tømmes pending og fremtidige avvikelser telles som eksterne.
+    - Uten pending: avvik i setpunkt, eller hvac 'off' (frostvern borte!),
+      er en ekstern endring.
+    """
+    delta = 0.05
+    if pending is not None:
+        ptemp, pts = pending
+        if reported_temp is not None and abs(reported_temp - ptemp) < delta:
+            return False, None  # vår kommando bekreftet
+        if (now - pts).total_seconds() < grace_seconds:
+            return False, pending  # fortsatt i overføring — ignorer
+        return False, None  # vinduet utløp — ignorer denne, følgende telles
+
+    if expected_temp is None:
+        return False, None
+    if reported_temp is not None and abs(reported_temp - expected_temp) >= delta:
+        return True, None
+    if reported_hvac == "off":
+        return True, None  # thermostaten er skrudd helt av — alltid verdt å varsle
+    return False, None

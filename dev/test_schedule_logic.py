@@ -212,6 +212,50 @@ s = schedule.compute_state([konsert, morgen], "Gyland", d(16, 18), 2.0, 21.0, 10
 check("luft mellom vinduene → øko i mellomrommet (riktig)", s["mode"] == "øko")
 check("øko → neste skifte = tor 07:00 (2 t før morgen)", s["next_change"] == d(17, 7))
 
+# ---------- ekstern endring av klima-entitet (evaluate_reported) ----------
+print("evaluate_reported (manuell endring):")
+ti_min = d(15, 12)
+ti_plus_5 = ti_min + timedelta(minutes=5)
+ti_plus_20 = ti_min + timedelta(minutes=20)
+
+# Ingen pending: rapport samsvarer med kommandert → ikke ekstern
+ext, p = schedule.evaluate_reported("komfort", 21.0, None, 21.0, "heat", ti_min)
+check("samsvar → ikke ekstern", not ext and p is None)
+
+# Ingen pending: avvik i setpunkt → ekstern
+ext, p = schedule.evaluate_reported("komfort", 21.0, None, 15.0, "heat", ti_min)
+check("setpunkt 15 vs 21 → ekstern", ext)
+
+# Ingen pending: hvac off → ekstern (uansett modus, frostvern borte)
+ext, p = schedule.evaluate_reported("komfort", 21.0, None, 21.0, "off", ti_min)
+check("hvac off i komfort → ekstern", ext)
+ext, p = schedule.evaluate_reported("øko", 10.0, None, 10.0, "off", ti_min)
+check("hvac off i øko → ekstern (frostvern borte)", ext)
+
+# Ingen forventning ennå (vi har ikke kommandert) → aldri ekstern
+ext, p = schedule.evaluate_reported(None, None, None, 15.0, "heat", ti_min)
+check("ingen forventning → ikke ekstern", not ext)
+
+# Pending: rapport matcher pending → bekreftet, pending tømmes
+ext, p = schedule.evaluate_reported(
+    "komfort", 21.0, (10.0, ti_min), 10.0, "heat", ti_plus_5
+)
+check("pending bekreftet → ikke ekstern, pending tømt", not ext and p is None)
+
+# Pending: avvik innenfor grace → ekko/overføring, ignoreres, beholdes
+ext, p = schedule.evaluate_reported(
+    "komfort", 21.0, (10.0, ti_min), 15.0, "heat", ti_plus_5
+)
+check("avvik i grace-vinduet → ignoreres (ekko)", not ext and p == (10.0, ti_min))
+
+# Pending: avvik ETTER grace → pending tømmes; denne ignoreres, neste telles
+ext, p = schedule.evaluate_reported(
+    "komfort", 21.0, (10.0, ti_min), 15.0, "heat", ti_plus_20
+)
+check("avvik etter grace → pending tømt", not ext and p is None)
+ext, p = schedule.evaluate_reported("komfort", 21.0, None, 15.0, "heat", ti_plus_20)
+check("nytt avvik etter utløpt vindu → ekstern", ext)
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

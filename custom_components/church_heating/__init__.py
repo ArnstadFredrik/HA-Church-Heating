@@ -39,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .dashboard import async_update_dashboard
 
     await async_update_dashboard(hass)
+    coordinator.async_register_climate_listeners()
     return True
 
 

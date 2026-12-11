@@ -86,6 +86,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             return
         now = dt_util.now()
         next_changes: list[datetime] = []
+        had_missing = False
         for mapping in self.mappings:
             mid = mapping[CONF_MAPPING_ID]
             state = compute_state(
@@ -97,13 +98,24 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 float(mapping.get(CONF_ECO_TEMP, 10.0)),
             )
             self.states[mid] = state
-            await self._apply(mapping, state)
+            applied = await self._apply(mapping, state)
+            if not applied:
+                had_missing = True
             if state["next_change"] is not None and state["next_change"] > now:
                 next_changes.append(state["next_change"])
+        if had_missing and (
+            not next_changes or min(next_changes) > now + timedelta(seconds=60)
+        ):
+            # Climate-entitet manglet (f.eks. DeviReg registreres sent under
+            # oppstart) — prøv igjen om 60 s i stedet for å vente på neste poll
+            next_changes.append(now + timedelta(seconds=60))
         self.async_update_listeners()
         self._schedule_next(min(next_changes) if next_changes else None, now)
 
-    async def _apply(self, mapping: dict[str, Any], state: dict[str, Any]) -> None:
+    async def _apply(
+        self, mapping: dict[str, Any], state: dict[str, Any]
+    ) -> bool:
+        """Bruk setpunkt; returner False hvis climate-entiteten mangler."""
         entity_id = mapping[CONF_CLIMATE_ENTITY]
         mid = mapping[CONF_MAPPING_ID]
         mode = state["mode"]
@@ -111,18 +123,18 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
 
         last = self.last_applied.get(entity_id)
         if last == (mode, temp):
-            return
+            return True
 
         prev = self.last_applied.get(entity_id)
         entity_state = self.hass.states.get(entity_id)
         if entity_state is None:
             _LOGGER.warning(
-                "%s: climate-entitet %s finnes ikke (mapping %s)",
+                "%s: climate-entitet %s finnes ikke (mapping %s) — prøver igjen om 60 s",
                 self.entry.title,
                 entity_id,
                 mid,
             )
-            return
+            return False
 
         # Komfort: sørg for at thermostaten er i heat-modus før setpunkt
         if mode == "komfort" and entity_state.state == "off":
@@ -143,6 +155,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "%s: %s → %s (%.1f °C)", self.entry.title, entity_id, mode, temp
         )
         self._announce_transition(mapping, state, prev is not None)
+        return True
 
     def _announce_transition(
         self, mapping: dict[str, Any], state: dict[str, Any], reapply: bool

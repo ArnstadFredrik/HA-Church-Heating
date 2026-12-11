@@ -36,7 +36,7 @@ from .const import (
 )
 _LOGGER = logging.getLogger(__name__)
 
-DASHBOARD_URL_PATH = "kirkevarme"
+DASHBOARD_URL_PATH = "kirke-varme"
 DASHBOARD_TITLE = "Kirkevarme"
 DASHBOARD_ICON = "mdi:radiator"
 

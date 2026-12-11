@@ -199,6 +199,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             )
             msg = f"❄️ Varmen er skrudd NED på {location} ({temp:.1f} °C).{nxt_txt}"
             tittel = f"Kirkevarme: {location} ned"
+
         # Samme notification_id per sted → kortet oppdateres i stedet for å dupliseres
         self.hass.async_create_task(
             self.hass.services.async_call(
@@ -212,6 +213,30 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 blocking=False,
             )
         )
+
+        # Push til alle registrerte companion apps (mobile_app_*-tjenester).
+        # Tag per sted → varselet erstatter seg selv på telefonen (som
+        # notification_id gjør for kortet i UI-en).
+        tag = f"church_heating_{mapping[CONF_MAPPING_ID]}"
+        mobile_targets = [
+            name
+            for name in self.hass.services.async_services().get("notify", {})
+            if name.startswith("mobile_app_")
+        ]
+        for target in mobile_targets:
+            self.hass.async_create_task(
+                self.hass.services.async_call(
+                    "notify",
+                    target,
+                    {"title": tittel, "message": msg, "data": {"tag": tag}},
+                    blocking=False,
+                )
+            )
+        if not mobile_targets:
+            _LOGGER.debug(
+                "%s: ingen companion apps registrert — push hoppet over",
+                self.entry.title,
+            )
 
     @property
     def _tz(self):

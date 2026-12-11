@@ -66,6 +66,10 @@ nyttig for egne automasjoner — og sender en persistent notification
 slås av i *Feedinnstillinger*. Notification-ID-en er per sted, så kortet
 oppdateres i stedet for å dupliseres (og ved HA-restart).
 
+**Companion apps:** samtidig pushes varselet til alle registrerte
+companion apps (`mobile_app_*`-tjenester). Varselet bruker `tag` per sted,
+så det erstatter seg selv på telefonen i stedet for å stable seg.
+
 ## Kalendere
 
 To kalender-entiteter per feed (vises i HAs kalenderkort og kan brukes i

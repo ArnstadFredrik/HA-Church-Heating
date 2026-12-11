@@ -1,13 +1,21 @@
-"""Sensor per sted-mapping: nåværende modus og neste hendelse."""
+"""Sensorer per sted-mapping.
+
+Fire entiteter per sted:
+  - status            — 'komfort' / 'øko' (+ attributter om aktiv/neste hendelse)
+  - neste arrangement — navn på neste hendelse (+ start/slutt/oppvarmingsstart)
+  - måltemperatur     — ønsket setpunkt nå (°C)
+  - neste endring     — timestamp for neste planlagte modusskifte
+"""
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -18,7 +26,7 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
-    DOMAIN,
+    UNIT_TEMP,
 )
 from .coordinator import ChurchHeatingCoordinator
 
@@ -32,18 +40,27 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: ChurchHeatingCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entities = [
-        ChurchHeatingStatusSensor(coordinator, entry, mapping)
-        for mapping in entry.data.get(CONF_MAPPINGS, [])
+    coordinator: ChurchHeatingCoordinator = hass.data["church_heating"][
+        entry.entry_id
     ]
+    entities: list[SensorEntity] = []
+    for mapping in entry.data.get(CONF_MAPPINGS, []):
+        entities.extend(
+            [
+                ChurchHeatingStatusSensor(coordinator, entry, mapping),
+                ChurchHeatingNextEventSensor(coordinator, entry, mapping),
+                ChurchHeatingTargetTempSensor(coordinator, entry, mapping),
+                ChurchHeatingNextChangeSensor(coordinator, entry, mapping),
+            ]
+        )
     async_add_entities(entities)
 
 
-class ChurchHeatingStatusSensor(CoordinatorEntity[ChurchHeatingCoordinator], SensorEntity):
-    """Status for ett sted: komfort / øko, aktiv og neste hendelse."""
+class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEntity):
+    """Felles: per-mapping oppslag i koordinatorens tilstander."""
 
     _attr_has_entity_name = True
+    _suffix: str
 
     def __init__(
         self,
@@ -54,20 +71,26 @@ class ChurchHeatingStatusSensor(CoordinatorEntity[ChurchHeatingCoordinator], Sen
         super().__init__(coordinator)
         self._mapping = mapping
         self._mid = mapping[CONF_MAPPING_ID]
-        self._attr_unique_id = f"{entry.entry_id}-{self._mid}"
-        self._attr_name = mapping[CONF_LOCATION]
+        self._attr_unique_id = f"{entry.entry_id}-{self._mid}-{self._suffix}"
+        self._attr_translation_key = self._suffix
+        self._attr_translation_placeholders = {"location": mapping[CONF_LOCATION]}
+
+    def _state(self) -> dict[str, Any] | None:
+        return self.coordinator.states.get(self._mid)
+
+
+class ChurchHeatingStatusSensor(_ChurchHeatingBase):
+    _suffix = "status"
 
     @property
-    def native_value(self) -> str | None:
-        state = self.coordinator.states.get(self._mid)
-        if state is None:
-            return None
-        return state["mode"]
+    def native_value(self) -> StateType:
+        state = self._state()
+        return state["mode"] if state else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         mapping = self._mapping
-        state = self.coordinator.states.get(self._mid)
+        state = self._state()
         attrs: dict[str, Any] = {
             "location": mapping[CONF_LOCATION],
             "climate_entity": mapping[CONF_CLIMATE_ENTITY],
@@ -88,7 +111,81 @@ class ChurchHeatingStatusSensor(CoordinatorEntity[ChurchHeatingCoordinator], Sen
 
     @property
     def icon(self) -> str:
-        state = self.coordinator.states.get(self._mid)
+        state = self._state()
         if state and state["mode"] == "komfort":
             return "mdi:radiator"
         return "mdi:snowflake"
+
+
+class ChurchHeatingNextEventSensor(_ChurchHeatingBase):
+    _suffix = "next_event"
+
+    @property
+    def native_value(self) -> StateType:
+        state = self._state()
+        if not state:
+            return None
+        nxt = state.get("next_event")
+        return nxt.summary if nxt else "Ingen planlagt"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        state = self._state()
+        if not state:
+            return {}
+        nxt = state.get("next_event")
+        if nxt is None:
+            return {}
+        return {
+            "start": _fmt(nxt.start),
+            "end": _fmt(nxt.end),
+            "location": nxt.location,
+            "categories": nxt.categories,
+            "heating_starts": _fmt(state.get("next_change")),
+        }
+
+    @property
+    def icon(self) -> str:
+        return "mdi:calendar-clock"
+
+
+class ChurchHeatingTargetTempSensor(_ChurchHeatingBase):
+    _suffix = "target_temp"
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UNIT_TEMP
+
+    @property
+    def native_value(self) -> StateType:
+        state = self._state()
+        return state["target_temp"] if state else None
+
+    @property
+    def icon(self) -> str:
+        return "mdi:thermometer"
+
+
+class ChurchHeatingNextChangeSensor(_ChurchHeatingBase):
+    _suffix = "next_change"
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> datetime | None:
+        state = self._state()
+        return state.get("next_change") if state else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        state = self._state()
+        if not state:
+            return {}
+        nxt = state.get("next_event")
+        return {
+            "next_mode": "øko" if state["mode"] == "komfort" else "komfort",
+            "next_event": nxt.summary if nxt else None,
+        }
+
+    @property
+    def icon(self) -> str:
+        return "mdi:clock-outline"

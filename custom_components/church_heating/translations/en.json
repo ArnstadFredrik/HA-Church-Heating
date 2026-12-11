@@ -46,8 +46,25 @@
         "title": "Feed settings",
         "data": {
           "ics_url": "ICS feed URL",
-          "update_interval": "Update interval (minutes)"
+          "update_interval": "Update interval (minutes)",
+          "notify_transitions": "Notify when heating turns on/off"
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{location} heating"
+      },
+      "next_event": {
+        "name": "{location} next event"
+      },
+      "target_temp": {
+        "name": "{location} target temperature"
+      },
+      "next_change": {
+        "name": "{location} next change"
       }
     }
   },

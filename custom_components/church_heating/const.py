@@ -5,6 +5,7 @@ DOMAIN = "church_heating"
 
 CONF_ICS_URL = "ics_url"
 CONF_UPDATE_INTERVAL = "update_interval"
+CONF_NOTIFY_TRANSITIONS = "notify_transitions"
 CONF_MAPPINGS = "mappings"
 
 # Felt i hver mapping
@@ -20,6 +21,10 @@ DEFAULT_COMFORT_TEMP = 21.0
 DEFAULT_ECO_TEMP = 10.0
 DEFAULT_LEAD_HOURS = 2.0
 
+UNIT_TEMP = "°C"
+
 # Tilstandsverdier for sensorene (norsk, følger HA-Room-Climate-konvensjonen)
 MODE_COMFORT = "komfort"
 MODE_ECO = "øko"
+
+EVENT_TRANSITION = "church_heating_transition"

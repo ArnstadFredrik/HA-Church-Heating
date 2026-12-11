@@ -14,6 +14,7 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -33,6 +34,7 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    CONF_NOTIFY_TRANSITIONS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_COMFORT_TEMP,
     DEFAULT_ECO_TEMP,
@@ -197,6 +199,9 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
             new_data[CONF_UPDATE_INTERVAL] = int(
                 user_input[CONF_UPDATE_INTERVAL]
             )
+            new_data[CONF_NOTIFY_TRANSITIONS] = bool(
+                user_input.get(CONF_NOTIFY_TRANSITIONS, True)
+            )
             return self.async_create_entry(title="", data=new_data)
         return self.async_show_form(
             step_id="feed_settings",
@@ -212,6 +217,12 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                             CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
                         ),
                     ): NumberSelector(NumberSelectorConfig(min=5, max=720, step=5)),
+                    vol.Required(
+                        CONF_NOTIFY_TRANSITIONS,
+                        default=self.config_entry.data.get(
+                            CONF_NOTIFY_TRANSITIONS, True
+                        ),
+                    ): BooleanSelector(),
                 }
             ),
         )

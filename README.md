@@ -42,8 +42,24 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
 
 ## Sensorer
 
-Per sted: status (`komfort` / `øko`), aktiv hendelse, neste hendelse,
-neste planlagte endring, og konfigurerte temperaturer.
+Per sted (fire entiteter):
+
+- **`{sted} varme`** — status: `komfort` / `øko`; attributter med aktiv
+  hendelse, neste hendelse og konfigurasjon
+- **`{sted} neste arrangement`** — navn på neste hendelse; attributter med
+  start, slutt, kategori og når oppvarmingen starter
+- **`{sted} måltemperatur`** — ønsket setpunkt nå (°C)
+- **`{sted} neste endring`** — timestamp for neste planlagte modusskifte
+  (device class `timestamp`, plotter fint i dashbord)
+
+## Varsling ved på/av
+
+Ved hvert modusskifte fyrer integrasjonen en HA-event
+`church_heating_transition` (med sted, modus, temp, aktiv/neste hendelse) —
+nyttig for egne automasjoner — og sender en persistent notification
+(«🔥 Varmen er skrudd PÅ på Bakke …» / «❄️ … skrudd NED …»). Varsling kan
+slås av i *Feedinnstillinger*. Notification-ID-en er per sted, så kortet
+oppdateres i stedet for å dupliseres (og ved HA-restart).
 
 ## Utvikling
 

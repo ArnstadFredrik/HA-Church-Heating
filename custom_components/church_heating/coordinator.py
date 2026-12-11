@@ -23,8 +23,10 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    CONF_NOTIFY_TRANSITIONS,
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
+    EVENT_TRANSITION,
 )
 from .ics import Event, parse_events
 from .schedule import compute_state
@@ -108,6 +110,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if last == (mode, temp):
             return
 
+        prev = self.last_applied.get(entity_id)
         entity_state = self.hass.states.get(entity_id)
         if entity_state is None:
             _LOGGER.warning(
@@ -136,6 +139,67 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         _LOGGER.debug(
             "%s: %s → %s (%.1f °C)", self.entry.title, entity_id, mode, temp
         )
+        self._announce_transition(mapping, state, prev is not None)
+
+    def _announce_transition(
+        self, mapping: dict[str, Any], state: dict[str, Any], reapply: bool
+    ) -> None:
+        """Kunngjør modusskifte: HA-event (alltid) + persistent notification."""
+        location = mapping[CONF_LOCATION]
+        mode = state["mode"]
+        temp = state["target_temp"]
+        active = state.get("current_event")
+        nxt = state.get("next_event")
+        payload = {
+            "location": location,
+            "climate_entity": mapping[CONF_CLIMATE_ENTITY],
+            "mapping_id": mapping[CONF_MAPPING_ID],
+            "mode": mode,
+            "target_temp": temp,
+            "active_event": active.summary if active else None,
+            "event_start": active.start.isoformat() if active else None,
+            "event_end": active.end.isoformat() if active else None,
+            "next_event": nxt.summary if nxt else None,
+            "reapply": reapply,
+        }
+        self.hass.bus.async_fire(EVENT_TRANSITION, payload)
+
+        if not self.entry.data.get(CONF_NOTIFY_TRANSITIONS, True):
+            return
+        if mode == "komfort":
+            til = f" til {active.summary}" if active else ""
+            slutt = (
+                f" (slutter {active.end.astimezone(self._tz):%H:%M})"
+                if active
+                else ""
+            )
+            msg = f"🔥 Varmen er skrudd PÅ på {location} ({temp:.1f} °C){til}{slutt}."
+            tittel = f"Kirkevarme: {location} på"
+        else:
+            nxt_txt = (
+                f" Neste: {nxt.summary} {nxt.start.astimezone(self._tz):%d.%m kl. %H:%M}."
+                if nxt
+                else " Ingen kommende arrangementer i feeden."
+            )
+            msg = f"❄️ Varmen er skrudd NED på {location} ({temp:.1f} °C).{nxt_txt}"
+            tittel = f"Kirkevarme: {location} ned"
+        # Samme notification_id per sted → kortet oppdateres i stedet for å dupliseres
+        self.hass.async_create_task(
+            self.hass.services.async_call(
+                "persistent_notification",
+                "create",
+                {
+                    "title": tittel,
+                    "message": msg,
+                    "notification_id": f"church_heating_{mapping[CONF_MAPPING_ID]}",
+                },
+                blocking=False,
+            )
+        )
+
+    @property
+    def _tz(self):
+        return dt_util.DEFAULT_TIME_ZONE
 
     @callback
     def _schedule_next(

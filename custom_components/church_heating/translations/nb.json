@@ -46,8 +46,25 @@
         "title": "Feedinnstillinger",
         "data": {
           "ics_url": "URL til ICS-feed",
-          "update_interval": "Oppdateringsintervall (minutter)"
+          "update_interval": "Oppdateringsintervall (minutter)",
+          "notify_transitions": "Varsle når varmen skrus på/av"
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "{location} varme"
+      },
+      "next_event": {
+        "name": "{location} neste arrangement"
+      },
+      "target_temp": {
+        "name": "{location} måltemperatur"
+      },
+      "next_change": {
+        "name": "{location} neste endring"
       }
     }
   },

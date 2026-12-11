@@ -27,6 +27,7 @@ from .const import (
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
     UNIT_TEMP,
+    merged_entry_data,
 )
 from .coordinator import ChurchHeatingCoordinator
 
@@ -44,7 +45,7 @@ async def async_setup_entry(
         entry.entry_id
     ]
     entities: list[SensorEntity] = []
-    for mapping in entry.data.get(CONF_MAPPINGS, []):
+    for mapping in merged_entry_data(entry).get(CONF_MAPPINGS, []):
         entities.extend(
             [
                 ChurchHeatingStatusSensor(coordinator, entry, mapping),

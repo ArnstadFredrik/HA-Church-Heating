@@ -27,6 +27,7 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     DEFAULT_UPDATE_INTERVAL,
     EVENT_TRANSITION,
+    merged_entry_data,
 )
 from .ics import Event, parse_events
 from .schedule import compute_state
@@ -50,7 +51,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self.states: dict[str, dict[str, Any]] = {}
         self._unsub_timer: asyncio.TimerHandle | None = None
         update_interval = timedelta(
-            minutes=entry.data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
+            minutes=merged_entry_data(entry).get(
+                CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+            )
         )
         super().__init__(
             hass,
@@ -61,10 +64,10 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
 
     @property
     def mappings(self) -> list[dict[str, Any]]:
-        return list(self.entry.data.get(CONF_MAPPINGS, []))
+        return list(merged_entry_data(self.entry).get(CONF_MAPPINGS, []))
 
     async def _async_update_data(self) -> list[Event]:
-        url = self.entry.data[CONF_ICS_URL]
+        url = merged_entry_data(self.entry)[CONF_ICS_URL]
         session = async_get_clientsession(self.hass)
         try:
             resp = await session.get(url, timeout=aiohttp.ClientTimeout(total=60))
@@ -164,7 +167,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         }
         self.hass.bus.async_fire(EVENT_TRANSITION, payload)
 
-        if not self.entry.data.get(CONF_NOTIFY_TRANSITIONS, True):
+        if not merged_entry_data(self.entry).get(CONF_NOTIFY_TRANSITIONS, True):
             return
         if mode == "komfort":
             til = f" til {active.summary}" if active else ""

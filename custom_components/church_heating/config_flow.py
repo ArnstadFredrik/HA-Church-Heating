@@ -41,6 +41,7 @@ from .const import (
     DEFAULT_LEAD_HOURS,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
+    merged_entry_data,
 )
 
 
@@ -136,9 +137,8 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         if user_input is not None:
-            mappings = list(
-                self.config_entry.data.get(CONF_MAPPINGS, [])
-            )
+            merged = merged_entry_data(self.config_entry)
+            mappings = list(merged.get(CONF_MAPPINGS, []))
             mappings.append(
                 {
                     CONF_MAPPING_ID: uuid.uuid4().hex[:12],
@@ -157,7 +157,7 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
     async def async_step_remove_location(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        mappings = list(self.config_entry.data.get(CONF_MAPPINGS, []))
+        mappings = list(merged_entry_data(self.config_entry).get(CONF_MAPPINGS, []))
         if not mappings:
             return self.async_abort(reason="no_mappings")
         if user_input is not None:
@@ -194,7 +194,8 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         if user_input is not None:
-            new_data = {**self.config_entry.data}
+            merged = merged_entry_data(self.config_entry)
+            new_data = {**merged}
             new_data[CONF_ICS_URL] = user_input[CONF_ICS_URL].strip()
             new_data[CONF_UPDATE_INTERVAL] = int(
                 user_input[CONF_UPDATE_INTERVAL]
@@ -209,17 +210,17 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                 {
                     vol.Required(
                         CONF_ICS_URL,
-                        default=self.config_entry.data[CONF_ICS_URL],
+                        default=merged_entry_data(self.config_entry)[CONF_ICS_URL],
                     ): TextSelector(),
                     vol.Required(
                         CONF_UPDATE_INTERVAL,
-                        default=self.config_entry.data.get(
+                        default=merged_entry_data(self.config_entry).get(
                             CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
                         ),
                     ): NumberSelector(NumberSelectorConfig(min=5, max=720, step=5)),
                     vol.Required(
                         CONF_NOTIFY_TRANSITIONS,
-                        default=self.config_entry.data.get(
+                        default=merged_entry_data(self.config_entry).get(
                             CONF_NOTIFY_TRANSITIONS, True
                         ),
                     ): BooleanSelector(),
@@ -228,5 +229,8 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _save(self, mappings: list[dict[str, Any]]) -> FlowResult:
-        new_data = {**self.config_entry.data, CONF_MAPPINGS: mappings}
+        new_data = {
+            **merged_entry_data(self.config_entry),
+            CONF_MAPPINGS: mappings,
+        }
         return self.async_create_entry(title="", data=new_data)

@@ -1,7 +1,7 @@
 """Kirkevarme — varmestyring av kirker basert på ICS-kalenderfeed.
 
-Én config entry per feed. Sted→climate-mappings ligger i entry-data
-(administreres via options flow).
+Én config entry per feed. Sted→climate-mappings ligger i entry-data/entry-options
+(leses alltid via merged_entry_data) og administreres via options flow.
 """
 from __future__ import annotations
 

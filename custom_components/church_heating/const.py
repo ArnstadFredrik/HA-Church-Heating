@@ -28,3 +28,13 @@ MODE_COMFORT = "komfort"
 MODE_ECO = "øko"
 
 EVENT_TRANSITION = "church_heating_transition"
+
+
+def merged_entry_data(entry) -> dict:
+    """Flett entry.data og entry.options — options vinner.
+
+    Options flow skriver til entry.options, config flow til entry.data.
+    Koordinator/sensorer skal alltid lese den flettede visningen, ellers
+    forsvinner verdier som er satt via options flow.
+    """
+    return {**entry.data, **entry.options}

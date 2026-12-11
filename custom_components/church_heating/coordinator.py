@@ -30,8 +30,10 @@ from .const import (
     CONF_MAPPINGS,
     CONF_NOTIFY_TRANSITIONS,
     CONF_UPDATE_INTERVAL,
+    CONF_WEATHER_ENTITY,
     DEFAULT_UPDATE_INTERVAL,
     EVENT_TRANSITION,
+    HEATING_DATA_MAX_POINTS,
     merged_entry_data,
 )
 from .ics import Event, parse_events
@@ -71,6 +73,13 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         # reell tilstandsendring ikke varsler på nytt
         self._store = Store(hass, 1, f"church_heating.last_applied.{entry.entry_id}")
         self._store_loaded = False
+        # Oppvarmingsdata for auto-lead (på sikt): fullførte målinger +
+        # pågående oppvarmingsøkt per sted
+        self._data_store = Store(
+            hass, 1, f"church_heating.heating_data.{entry.entry_id}"
+        )
+        self.heating_data: list[dict[str, Any]] = []
+        self.heating_start: dict[str, dict[str, Any]] = {}
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -125,6 +134,46 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             )
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lagre tilstand: %s", self.entry.title, err)
+
+    async def async_load_heating_data(self) -> None:
+        """Gjenopprett innsamlede oppvarmingsmålinger fra disk."""
+        try:
+            stored = await self._data_store.async_load()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("%s: kunne ikke lese oppvarmingsdata: %s", self.entry.title, err)
+            return
+        points = (stored or {}).get("points", [])
+        self.heating_data = list(points[-HEATING_DATA_MAX_POINTS:])
+
+    async def _persist_heating_data(self) -> None:
+        try:
+            await self._data_store.async_save({"points": self.heating_data})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("%s: kunne ikke lagre oppvarmingsdata: %s", self.entry.title, err)
+
+    def _outdoor_temp(self, mapping: dict[str, Any]) -> float | None:
+        """Utetemp fra mappingens vær-entitet (None hvis ikke konfigurert/tilgjengelig)."""
+        weather = mapping.get(CONF_WEATHER_ENTITY)
+        if not weather:
+            return None
+        ws = self.hass.states.get(weather)
+        if ws is None:
+            return None
+        try:
+            return float(ws.attributes.get("temperature"))
+        except (TypeError, ValueError):
+            return None
+
+    def _start_heating_tracking(
+        self, mapping: dict[str, Any], entity_state, temp: float
+    ) -> None:
+        """Snapshot ved komfortstart: utetemp, innetemp, mål."""
+        self.heating_start[mapping[CONF_CLIMATE_ENTITY]] = {
+            "start_ts": dt_util.now(),
+            "indoor_start": entity_state.attributes.get("current_temperature"),
+            "outdoor_temp": self._outdoor_temp(mapping),
+            "comfort_temp": temp,
+        }
 
     @property
     def mappings(self) -> list[dict[str, Any]]:
@@ -229,6 +278,14 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             return False
         self.last_applied[entity_id] = (mode, temp)
         await self._persist_last_applied()
+        # Oppvarmingsdata: start ny måleøkt når vi går til komfort
+        # (eller hever målet mens komfort allerede er aktiv)
+        if mode == "komfort" and (
+            prev is None
+            or prev[0] != "komfort"
+            or temp > prev[1] + 0.05
+        ):
+            self._start_heating_tracking(mapping, entity_state, temp)
         # Pending-apply-vindu: rapporter som matcher temp bekrefter kommandoen;
         # avvik innenfor grace-vinduet er ekko/overføring, ikke manuell endring
         self.pending_apply[entity_id] = (temp, dt_util.now())
@@ -282,6 +339,33 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             self.pending_apply.pop(entity_id, None)
         else:
             self.pending_apply[entity_id] = new_pending
+
+        # Oppvarmingsmåling: registrer fullføring når innetempen når målet
+        track = self.heating_start.get(entity_id)
+        if track is not None:
+            current = new_state.attributes.get("current_temperature")
+            if current is not None and current >= track["comfort_temp"] - 0.5:
+                duration_min = round((now - track["start_ts"]).total_seconds() / 60, 1)
+                self.heating_data.append(
+                    {
+                        "start_ts": track["start_ts"].isoformat(),
+                        "outdoor_temp": track["outdoor_temp"],
+                        "indoor_start": track["indoor_start"],
+                        "comfort_temp": track["comfort_temp"],
+                        "duration_min": duration_min,
+                    }
+                )
+                del self.heating_start[entity_id]
+                self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
+                self.hass.async_create_task(self._persist_heating_data())
+                _LOGGER.debug(
+                    "%s: oppvarmingsmåling for %s: %.1f min (ute %.1f °C, inn start %.1f °C)",
+                    self.entry.title,
+                    mapping[CONF_LOCATION],
+                    duration_min,
+                    track["outdoor_temp"] if track["outdoor_temp"] is not None else -99,
+                    track["indoor_start"] if track["indoor_start"] is not None else -99,
+                )
 
         if not external:
             return

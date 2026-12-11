@@ -59,6 +59,12 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   løper fra første vindu åpner til den siste hendelsen slutter. Regresjonstester
   for scenarioet ligger i `dev/test_schedule_logic.py`.
 - Null-lengde-hendelser og avlyste hendelser (`STATUS:CANCELLED`) ignoreres.
+- **Auto-lead-forberedelser**: valgfri vær-entitet pr sted (f.eks.
+  `weather.bakke_kirke`). Ved hver komfortstart måles utetemp + innetemp;
+  når innetempen når komfortmålet registreres oppvarmingstiden (rullerende
+  60 målinger, persistert). Sensorer: **estimert oppvarmingstid** (lineær
+  regresjon mot utetemp, ≥3 målinger kreves) og **oppvarmingsdata**
+  (antall målinger + siste). Grunnlaget for automatisk lead-tid på sikt.
 - Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
 
 ## Sensorer

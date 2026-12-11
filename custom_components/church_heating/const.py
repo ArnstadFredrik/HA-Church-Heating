@@ -12,6 +12,7 @@ CONF_MAPPINGS = "mappings"
 CONF_MAPPING_ID = "id"
 CONF_LOCATION = "location"
 CONF_CLIMATE_ENTITY = "climate_entity"
+CONF_WEATHER_ENTITY = "weather_entity"
 CONF_COMFORT_TEMP = "comfort_temp"
 CONF_ECO_TEMP = "eco_temp"
 CONF_LEAD_HOURS = "lead_hours"
@@ -22,6 +23,9 @@ DEFAULT_ECO_TEMP = 10.0
 DEFAULT_LEAD_HOURS = 2.0
 
 UNIT_TEMP = "°C"
+
+# Maks antall oppvarmingsmålinger som beholdes per entry
+HEATING_DATA_MAX_POINTS = 60
 
 # Tilstandsverdier for sensorene (norsk, følger HA-Room-Climate-konvensjonen)
 MODE_COMFORT = "komfort"

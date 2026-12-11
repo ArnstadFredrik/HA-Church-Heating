@@ -36,6 +36,7 @@ from .const import (
     CONF_MAPPINGS,
     CONF_NOTIFY_TRANSITIONS,
     CONF_UPDATE_INTERVAL,
+    CONF_WEATHER_ENTITY,
     DEFAULT_COMFORT_TEMP,
     DEFAULT_ECO_TEMP,
     DEFAULT_LEAD_HOURS,
@@ -47,28 +48,37 @@ from .const import (
 
 def _mapping_schema(mapping: dict[str, Any] | None = None) -> vol.Schema:
     m = mapping or {}
-    return vol.Schema(
-        {
-            vol.Required(
-                CONF_LOCATION, default=m.get(CONF_LOCATION, "")
-            ): TextSelector(),
-            vol.Required(
-                CONF_CLIMATE_ENTITY, default=m.get(CONF_CLIMATE_ENTITY)
-            ): EntitySelector(EntitySelectorConfig(domain="climate")),
-            vol.Required(
-                CONF_COMFORT_TEMP,
-                default=m.get(CONF_COMFORT_TEMP, DEFAULT_COMFORT_TEMP),
-            ): NumberSelector(NumberSelectorConfig(min=5, max=35, step=0.5)),
-            vol.Required(
-                CONF_ECO_TEMP,
-                default=m.get(CONF_ECO_TEMP, DEFAULT_ECO_TEMP),
-            ): NumberSelector(NumberSelectorConfig(min=0, max=20, step=0.5)),
-            vol.Required(
-                CONF_LEAD_HOURS,
-                default=m.get(CONF_LEAD_HOURS, DEFAULT_LEAD_HOURS),
-            ): NumberSelector(NumberSelectorConfig(min=0.5, max=24, step=0.5)),
-        }
-    )
+    fields = {
+        vol.Required(
+            CONF_LOCATION, default=m.get(CONF_LOCATION, "")
+        ): TextSelector(),
+        vol.Required(
+            CONF_CLIMATE_ENTITY, default=m.get(CONF_CLIMATE_ENTITY)
+        ): EntitySelector(EntitySelectorConfig(domain="climate")),
+        vol.Required(
+            CONF_COMFORT_TEMP,
+            default=m.get(CONF_COMFORT_TEMP, DEFAULT_COMFORT_TEMP),
+        ): NumberSelector(NumberSelectorConfig(min=5, max=35, step=0.5)),
+        vol.Required(
+            CONF_ECO_TEMP,
+            default=m.get(CONF_ECO_TEMP, DEFAULT_ECO_TEMP),
+        ): NumberSelector(NumberSelectorConfig(min=0, max=20, step=0.5)),
+        vol.Required(
+            CONF_LEAD_HOURS,
+            default=m.get(CONF_LEAD_HOURS, DEFAULT_LEAD_HOURS),
+        ): NumberSelector(NumberSelectorConfig(min=0.5, max=24, step=0.5)),
+    }
+    weather = m.get(CONF_WEATHER_ENTITY)
+    if weather:
+        fields[vol.Optional(CONF_WEATHER_ENTITY, default=weather)] = EntitySelector(
+            EntitySelectorConfig(domain="weather")
+        )
+    else:
+        # Ingen default → nøkkelen utelates hvis brukeren ikke velger noe
+        fields[vol.Optional(CONF_WEATHER_ENTITY)] = EntitySelector(
+            EntitySelectorConfig(domain="weather")
+        )
+    return vol.Schema(fields)
 
 
 class ChurchHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -181,15 +191,17 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
             self._edit_id = None
             return self.async_abort(reason="no_mappings")
 
-        # Steg 2: forhåndsfylt skjema; lagre erstatter mappingen (samme id)
+        # Steg 2: forhåndsfylt skjema; lagre erstatter mappingen (samme id).
+        # {**target, ...} bevarer felter som ikke er i skjemaet (f.eks. weather_entity)
         if user_input is not None and CONF_LOCATION in user_input:
             updated = {
-                CONF_MAPPING_ID: target[CONF_MAPPING_ID],
+                **target,
                 CONF_LOCATION: user_input[CONF_LOCATION],
                 CONF_CLIMATE_ENTITY: user_input[CONF_CLIMATE_ENTITY],
                 CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
                 CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
                 CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+                CONF_WEATHER_ENTITY: user_input.get(CONF_WEATHER_ENTITY),
             }
             mappings = [
                 updated if m[CONF_MAPPING_ID] == self._edit_id else m
@@ -215,6 +227,7 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                     CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
                     CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
                     CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+                    CONF_WEATHER_ENTITY: user_input.get(CONF_WEATHER_ENTITY),
                 }
             )
             return self._save(mappings)

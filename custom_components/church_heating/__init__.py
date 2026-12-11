@@ -30,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Gjenopprett sist kommanderte tilstand FØR første gjenberegning,
     # ellers varsler restart om en uendret tilstand
     await coordinator.async_load_last_applied()
+    await coordinator.async_load_heating_data()
     await coordinator.async_config_entry_first_refresh()
     await coordinator.recalculate()
 

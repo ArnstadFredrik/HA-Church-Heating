@@ -152,3 +152,41 @@ def valid_stored_states(
         if (now - ts).total_seconds() <= max_age_seconds:
             out[entity_id] = (mode, temp)
     return out
+
+
+def estimate_heating_minutes(
+    points: list[dict] | None, outdoor_now: float | None
+) -> float | None:
+    """Estimert minutter til komforttemp, basert på innsamlede målinger.
+
+    points: dicts med duration_min (float) og valgfri outdoor_temp (float).
+    - Færre enn 3 fullførte målinger → None (for lite grunnlag).
+    - Med ≥3 målinger med utetemp: lineær regresjon duration = a + b·utetemp,
+      evaluert ved outdoor_now. Hvis utetempene varierer mindre enn ~0,2 °C
+      (sxx < 0,01) brukes gjennomsnittet.
+    - Uten værdata (eller outdoor_now): gjennomsnittlig varighet.
+    - Resultatet begrenses til [10, 1440] minutter.
+    """
+    completed = [p for p in points or [] if p.get("duration_min") is not None]
+    if len(completed) < 3:
+        return None
+    durations = [p["duration_min"] for p in completed]
+    with_weather = [
+        (p["outdoor_temp"], p["duration_min"])
+        for p in completed
+        if p.get("outdoor_temp") is not None
+    ]
+    est: float
+    if outdoor_now is not None and len(with_weather) >= 3:
+        n = len(with_weather)
+        mx = sum(x for x, _ in with_weather) / n
+        my = sum(y for _, y in with_weather) / n
+        sxx = sum((x - mx) ** 2 for x, _ in with_weather)
+        if sxx > 0.01:  # ellers: utetempene ~like → regresjon gir støy
+            b = sum((x - mx) * (y - my) for x, y in with_weather) / sxx
+            est = my + b * (outdoor_now - mx)
+        else:
+            est = my
+    else:
+        est = sum(durations) / len(durations)
+    return round(min(max(est, 10.0), 1440.0), 1)

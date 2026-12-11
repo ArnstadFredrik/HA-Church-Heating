@@ -43,6 +43,7 @@
         "data": {
           "location": "Sted (tekst fra LOCATION-feltet)",
           "climate_entity": "Climate-entitet (DeviReg)",
+          "weather_entity": "Vær-entitet (valgfritt, for estimering av oppvarmingstid)",
           "comfort_temp": "Komforttemperatur under arrangement (°C)",
           "eco_temp": "Øko/frost-temperatur utenfor arrangement (°C)",
           "lead_hours": "Oppvarming starter (timer før arrangement)"
@@ -78,6 +79,12 @@
       },
       "next_change": {
         "name": "{location} neste endring"
+      },
+      "estimate": {
+        "name": "{location} estimert oppvarmingstid"
+      },
+      "heating_data": {
+        "name": "{location} oppvarmingsdata"
       }
     },
     "calendar": {

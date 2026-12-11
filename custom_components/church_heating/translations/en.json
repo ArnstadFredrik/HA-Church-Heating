@@ -43,6 +43,7 @@
         "data": {
           "location": "Location (text from LOCATION field)",
           "climate_entity": "Climate entity (DeviReg)",
+          "weather_entity": "Weather entity (optional, for heating-time estimation)",
           "comfort_temp": "Comfort temperature during event (°C)",
           "eco_temp": "Eco/frost temperature outside events (°C)",
           "lead_hours": "Heating starts (hours before event)"
@@ -78,6 +79,12 @@
       },
       "next_change": {
         "name": "{location} next change"
+      },
+      "estimate": {
+        "name": "{location} estimated heating time"
+      },
+      "heating_data": {
+        "name": "{location} heating data"
       }
     },
     "calendar": {

@@ -43,7 +43,7 @@ DASHBOARD_ICON = "mdi:radiator"
 HOME_PATH = "hjem"
 EVENTS_PATH = "arrangementer"
 
-_SENSOR_SUFFIXES = ("status", "next_event", "target_temp", "next_change")
+_SENSOR_SUFFIXES = ("status", "next_event", "target_temp", "next_change", "estimate", "heating_data")
 
 
 def _calendar_entities(hass: HomeAssistant) -> list[str]:
@@ -220,6 +220,18 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
         if status_cards:
             sections.append(
                 _grid({"type": "heading", "heading": "Status"}, *status_cards)
+            )
+        oppvarming = [
+            card
+            for card in (
+                _tile(sted, "estimate", "Estimert oppvarmingstid"),
+                _tile(sted, "heating_data", "Oppvarmingsmålinger"),
+            )
+            if card
+        ]
+        if oppvarming:
+            sections.append(
+                _grid({"type": "heading", "heading": "Oppvarmingstid"}, *oppvarming)
             )
         history_entities = [
             eid for eid in (sted["climate"], sted["sensors"].get("status", "")) if eid

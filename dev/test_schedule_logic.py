@@ -285,6 +285,37 @@ check("naive tidsstempel (uten tz) droppes", ut == {})
 ut = schedule.valid_stored_states(None, naa, 24 * 3600)
 check("tom/None store → tomt resultat", ut == {})
 
+# ---------- estimering av oppvarmingstid (grunnlag for auto-lead) ----------
+print("estimate_heating_minutes:")
+punkter = [
+    {"outdoor_temp": 0.0, "duration_min": 120.0},
+    {"outdoor_temp": 10.0, "duration_min": 90.0},
+    {"outdoor_temp": 20.0, "duration_min": 60.0},
+]
+check("< 3 målinger → None", schedule.estimate_heating_minutes(punkter[:2], 5.0) is None)
+# lineær: -3 min per °C over 10 → ved 5 °C: 105 min
+check("regresjon ved 5 °C → 105 min", schedule.estimate_heating_minutes(punkter, 5.0) == 105.0)
+check("regresjon ved -10 °C → 150 min", schedule.estimate_heating_minutes(punkter, -10.0) == 150.0)
+check("uten utetemp → gjennomsnitt (90)", schedule.estimate_heating_minutes(punkter, None) == 90.0)
+check("målinger uten værdata → gjennomsnitt", schedule.estimate_heating_minutes(
+    [{"duration_min": 60.0}, {"duration_min": 60.0}, {"duration_min": 60.0}], 5.0
+) == 60.0)
+check("klemmes til minst 10 min", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 20.0, "duration_min": 1.0},
+     {"outdoor_temp": 20.1, "duration_min": 2.0},
+     {"outdoor_temp": 20.2, "duration_min": 1.0}], 25.0
+) == 10.0)
+check("klemmes til maks 1440 min", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 0.0, "duration_min": 2000.0},
+     {"outdoor_temp": 1.0, "duration_min": 2000.0},
+     {"outdoor_temp": 2.0, "duration_min": 2000.0}], -10.0
+) == 1440.0)
+check("nesten like utetemper → gjennomsnitt", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 5.0, "duration_min": 60.0},
+     {"outdoor_temp": 5.05, "duration_min": 62.0},
+     {"outdoor_temp": 5.1, "duration_min": 64.0}], 5.0
+) == 62.0)
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

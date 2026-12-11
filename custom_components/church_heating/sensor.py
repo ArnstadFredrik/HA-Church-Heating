@@ -27,11 +27,13 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    CONF_WEATHER_ENTITY,
     DOMAIN,
     UNIT_TEMP,
     merged_entry_data,
 )
 from .coordinator import ChurchHeatingCoordinator
+from .schedule import estimate_heating_minutes
 
 
 def _fmt(dt: datetime | None) -> str | None:
@@ -54,6 +56,8 @@ async def async_setup_entry(
                 ChurchHeatingNextEventSensor(coordinator, entry, mapping),
                 ChurchHeatingTargetTempSensor(coordinator, entry, mapping),
                 ChurchHeatingNextChangeSensor(coordinator, entry, mapping),
+                ChurchHeatingEstimateSensor(coordinator, entry, mapping),
+                ChurchHeatingDataSensor(coordinator, entry, mapping),
             ]
         )
     async_add_entities(entities)
@@ -173,6 +177,76 @@ class ChurchHeatingTargetTempSensor(_ChurchHeatingBase):
     @property
     def icon(self) -> str:
         return "mdi:thermometer"
+
+
+class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
+    _suffix = "estimate"
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = "min"
+
+    def _outdoor_now(self) -> float | None:
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        if not weather:
+            return None
+        ws = self.hass.states.get(weather)
+        if ws is None:
+            return None
+        try:
+            return float(ws.attributes.get("temperature"))
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def native_value(self) -> StateType:
+        est = estimate_heating_minutes(
+            self.coordinator.heating_data, self._outdoor_now()
+        )
+        return est
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.heating_data
+        completed = [p for p in data if p.get("duration_min") is not None]
+        attrs: dict[str, Any] = {
+            "antall_målinger": len(completed),
+            "weather_entity": self._mapping.get(CONF_WEATHER_ENTITY),
+            "utetemp_nå": self._outdoor_now(),
+        }
+        if completed:
+            siste = completed[-1]
+            attrs["siste_måling"] = siste
+        if self.coordinator.heating_start.get(self._mapping[CONF_CLIMATE_ENTITY]):
+            attrs["pågående_måling"] = True
+        return attrs
+
+    @property
+    def icon(self) -> str:
+        return "mdi:heating-coil"
+
+
+class ChurchHeatingDataSensor(_ChurchHeatingBase):
+    _suffix = "heating_data"
+
+    @property
+    def native_value(self) -> StateType:
+        return len(
+            [p for p in self.coordinator.heating_data if p.get("duration_min") is not None]
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.heating_data
+        return {
+            "målinger": data[-5:],
+            "pågående_økt": self.coordinator.heating_start.get(
+                self._mapping[CONF_CLIMATE_ENTITY]
+            ),
+        }
+
+    @property
+    def icon(self) -> str:
+        return "mdi:database-outline"
 
 
 class ChurchHeatingNextChangeSensor(_ChurchHeatingBase):

@@ -66,6 +66,14 @@
       "next_change": {
         "name": "{location} next change"
       }
+    },
+    "calendar": {
+      "events": {
+        "name": "Church events"
+      },
+      "plan": {
+        "name": "Heating plan"
+      }
     }
   },
   "exceptions": {

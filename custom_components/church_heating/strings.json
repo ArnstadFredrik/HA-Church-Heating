@@ -66,6 +66,14 @@
       "next_change": {
         "name": "{location} neste endring"
       }
+    },
+    "calendar": {
+      "events": {
+        "name": "Kirkearrangementer"
+      },
+      "plan": {
+        "name": "Varmeplan"
+      }
     }
   },
   "exceptions": {

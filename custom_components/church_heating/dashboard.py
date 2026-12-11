@@ -34,7 +34,6 @@ from .const import (
     DOMAIN,
     merged_entry_data,
 )
-
 _LOGGER = logging.getLogger(__name__)
 
 DASHBOARD_URL_PATH = "kirkevarme"
@@ -45,6 +44,22 @@ HOME_PATH = "hjem"
 EVENTS_PATH = "arrangementer"
 
 _SENSOR_SUFFIXES = ("status", "next_event", "target_temp", "next_change")
+
+
+def _calendar_entities(hass: HomeAssistant) -> list[str]:
+    """Entity-id for kalender-entitetene (events + plan per entry)."""
+    reg = entity_registry.async_get(hass)
+    out: list[str] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.disabled_by:
+            continue
+        for suffix in ("events", "plan"):
+            eid = reg.async_get_entity_id(
+                "calendar", DOMAIN, f"{entry.entry_id}-{suffix}"
+            )
+            if eid:
+                out.append(eid)
+    return out
 
 
 def _slug(text: str) -> str:
@@ -160,6 +175,16 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
             _grid(
                 {"type": "heading", "heading": "Neste arrangement"},
                 {"type": "entities", "entities": neste},
+            )
+        )
+
+    # Kalendervisning: feed-hendelser med varmeplan + syntetiske varmevinduer
+    calendars = _calendar_entities(hass)
+    if calendars:
+        home_sections.append(
+            _grid(
+                {"type": "heading", "heading": "Kalender"},
+                {"type": "calendar", "entities": calendars, "initial_view": "listUpcoming"},
             )
         )
 

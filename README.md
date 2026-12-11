@@ -61,6 +61,17 @@ nyttig for egne automasjoner — og sender en persistent notification
 slås av i *Feedinnstillinger*. Notification-ID-en er per sted, så kortet
 oppdateres i stedet for å dupliseres (og ved HA-restart).
 
+## Kalendere
+
+To kalender-entiteter per feed (vises i HAs kalenderkort og kan brukes i
+automasjoner):
+
+- **«Kirkearrangementer»** — de ekte feed-hendelsene. Beskrivelsen inneholder
+  varmeplanen pr arrangement: mappet sted, når komforten starter (lead-tid),
+  komfort/øko-temperatur. Umappede steder merkes «Ingen varmestyring».
+- **«Varmeplan»** — syntetiske hendelser som viser selve oppvarmingsvinduet:
+  fra `lead_hours` før arrangementsstart til slutt («🔥 Bakke – komfort 21 °C»).
+
 ## Utvikling
 
 Lokal verifisering krever ingen HA-instans:

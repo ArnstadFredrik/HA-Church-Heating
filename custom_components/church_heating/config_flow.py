@@ -113,14 +113,15 @@ class ChurchHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
     ) -> ChurchHeatingOptionsFlow:
-        return ChurchHeatingOptionsFlow(config_entry)
+        # HA injiserer config_entry selv (read-only property siden 2024.12) —
+        # aldri sett den manuelt i OptionsFlow.__init__
+        return ChurchHeatingOptionsFlow()
 
 
 class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
     """Administrer sted-mappings og feedinnstillinger."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
+    def __init__(self) -> None:
         self._pending: dict[str, Any] | None = None
 
     async def async_step_init(self, user_input=None) -> FlowResult:

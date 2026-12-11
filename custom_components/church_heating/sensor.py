@@ -27,6 +27,7 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    DOMAIN,
     UNIT_TEMP,
     merged_entry_data,
 )

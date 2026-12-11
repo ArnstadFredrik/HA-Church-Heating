@@ -14,6 +14,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
 )
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -34,11 +35,15 @@ from .const import (
     merged_entry_data,
 )
 from .ics import Event, parse_events
-from .schedule import compute_state, evaluate_reported
+from .schedule import compute_state, evaluate_reported, valid_stored_states
 
 MANUAL_EVENT = "church_heating_manual_change"
 DELIVERY_EVENT = "church_heating_delivery_issue"
 PENDING_GRACE_SECONDS = 900  # 15 min overføringsvindu etter egen kommando
+
+# Persistert siste tilstand eldre enn dette regnes som utdatert ved oppstart
+# (da varsles modusen på nytt) — dvs. HA må ha vært nede lengre enn dette
+LAST_APPLIED_MAX_AGE = 24 * 3600  # 24 timer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +67,10 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self.notified_delivery: dict[str, str] = {}
         self._unsub_timer: asyncio.TimerHandle | None = None
         self._unsub_climate_listeners = None
+        # Persistert «sist kommanderte tilstand» — gjør at restart uten
+        # reell tilstandsendring ikke varsler på nytt
+        self._store = Store(hass, 1, f"church_heating.last_applied.{entry.entry_id}")
+        self._store_loaded = False
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -73,6 +82,49 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             name=f"church_heating_{entry.entry_id}",
             update_interval=update_interval,
         )
+
+    async def async_load_last_applied(self) -> None:
+        """Gjenopprett sist kommanderte tilstand fra disk (ved HA-oppstart).
+
+        Tilstander nyere enn LAST_APPLIED_MAX_AGE gjenopprettes, så første
+        gjenberegning ser dem som «allerede brukt» og sender ingen varsel
+        med mindre den ønskede tilstanden faktisk har endret seg.
+        """
+        if self._store_loaded:
+            return
+        self._store_loaded = True
+        try:
+            stored = await self._store.async_load()
+        except Exception as err:  # noqa: BLE001 — korrupt fil skal ikke stoppe oppstart
+            _LOGGER.warning(
+                "%s: kunne ikke lese lagret tilstand (%s) — starter uten",
+                self.entry.title,
+                err,
+            )
+            return
+        if not stored:
+            return
+        restored = valid_stored_states(stored, dt_util.now(), LAST_APPLIED_MAX_AGE)
+        self.last_applied.update(restored)
+        _LOGGER.debug(
+            "%s: gjenopprettet %d lagrede tilstander", self.entry.title, len(restored)
+        )
+
+    async def _persist_last_applied(self) -> None:
+        """Lagre sist kommanderte tilstand til disk (brukes ved restart)."""
+        try:
+            await self._store.async_save(
+                {
+                    entity_id: {
+                        "mode": mode,
+                        "temp": temp,
+                        "ts": dt_util.now().isoformat(),
+                    }
+                    for entity_id, (mode, temp) in self.last_applied.items()
+                }
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("%s: kunne ikke lagre tilstand: %s", self.entry.title, err)
 
     @property
     def mappings(self) -> list[dict[str, Any]]:
@@ -176,6 +228,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             )
             return False
         self.last_applied[entity_id] = (mode, temp)
+        await self._persist_last_applied()
         # Pending-apply-vindu: rapporter som matcher temp bekrefter kommandoen;
         # avvik innenfor grace-vinduet er ekko/overføring, ikke manuell endring
         self.pending_apply[entity_id] = (temp, dt_util.now())

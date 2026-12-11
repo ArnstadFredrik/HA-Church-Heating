@@ -47,6 +47,11 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   UI + companion apps + `church_heating_delivery_issue` — én gang per
   feil-episode, med «i drift igjen»-bekreftelse når det ordner seg.
   Retry skjer automatisk hvert 60. sekund inntil leveringen lykkes.
+- **Ingen varsel ved restart uten endring**: sist kommanderte tilstand
+  persisteres til disk og gjenopprettes ved oppstart. Er ønsket tilstand
+  lik den gemte (og nyere enn 24 t), sendes ingen modusskifte-varsel.
+  Varer HA nede lenger enn 24 t — eller tilstanden har faktisk endret
+  seg — varsles det som normalt.
 - Flere overlappende hendelser på samme sted: varm til den **sist** slutter.
 - **Tette arrangementer**: vinduer som møtes/overlapper (f.eks. arrangement
   onsdag 12–16 og torsdag 12–16 med 24 t lead) flettes til ett uavbrutt

@@ -256,6 +256,35 @@ check("avvik etter grace → pending tømt", not ext and p is None)
 ext, p = schedule.evaluate_reported("komfort", 21.0, None, 15.0, "heat", ti_plus_20)
 check("nytt avvik etter utløpt vindu → ekstern", ext)
 
+# ---------- persistert tilstand ved restart (valid_stored_states) ----------
+print("valid_stored_states (restart uten ny varsel):")
+naa = d(17, 12)
+lagret_aksell = {
+    "climate.bakke": {"mode": "øko", "temp": 10.0, "ts": (naa - timedelta(minutes=10)).isoformat()},
+}
+ut = schedule.valid_stored_states(lagret_aksell, naa, 24 * 3600)
+check("fersk tilstand gjenopprettes", ut == {"climate.bakke": ("øko", 10.0)})
+
+lagret_gammel = {
+    "climate.bakke": {"mode": "komfort", "temp": 21.0, "ts": (naa - timedelta(hours=30)).isoformat()},
+}
+ut = schedule.valid_stored_states(lagret_gammel, naa, 24 * 3600)
+check("tilstand eldre enn 24 t droppes (varsles på nytt)", ut == {})
+
+ut = schedule.valid_stored_states(
+    {"climate.bakke": {"mode": "øko", "temp": "ikke-tall", "ts": naa.isoformat()}},
+    naa,
+    24 * 3600,
+)
+check("korrupt oppføring droppes uten krasj", ut == {})
+
+naiv = {"climate.bakke": {"mode": "øko", "temp": 10.0, "ts": "2026-12-11T12:00:00"}}
+ut = schedule.valid_stored_states(naiv, naa, 24 * 3600)
+check("naive tidsstempel (uten tz) droppes", ut == {})
+
+ut = schedule.valid_stored_states(None, naa, 24 * 3600)
+check("tom/None store → tomt resultat", ut == {})
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

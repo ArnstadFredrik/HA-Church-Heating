@@ -128,3 +128,27 @@ def evaluate_reported(
     if reported_hvac == "off":
         return True, None  # thermostaten er skrudd helt av — alltid verdt å varsle
     return False, None
+
+
+def valid_stored_states(
+    stored: dict | None, now: datetime, max_age_seconds: float
+) -> dict[str, tuple[str, float]]:
+    """Filtrer persistert last_applied: dropp ødelagte og for gamle oppføringer.
+
+    Brukes ved oppstart for å gjenopprette «siste kommanderte tilstand» —
+    hvis ønsket tilstand ved oppstart er lik den persisterte (og den ikke
+    er for gammel), skal det INGEN modusskifte-varsel.
+    """
+    out: dict[str, tuple[str, float]] = {}
+    for entity_id, rec in (stored or {}).items():
+        try:
+            ts = datetime.fromisoformat(rec["ts"])
+            mode = rec["mode"]
+            temp = float(rec["temp"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ts.tzinfo is None:
+            continue
+        if (now - ts).total_seconds() <= max_age_seconds:
+            out[entity_id] = (mode, temp)
+    return out

@@ -27,6 +27,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Sett opp én feed: hent koordinator, første refresh, plattformer."""
     coordinator = ChurchHeatingCoordinator(hass, entry)
+    # Gjenopprett sist kommanderte tilstand FØR første gjenberegning,
+    # ellers varsler restart om en uendret tilstand
+    await coordinator.async_load_last_applied()
     await coordinator.async_config_entry_first_refresh()
     await coordinator.recalculate()
 

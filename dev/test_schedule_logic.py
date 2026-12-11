@@ -136,6 +136,82 @@ check("komfort 1t før Lysvåken-gudstjeneste på Bakke", s["mode"] == "komfort"
 s = schedule.compute_state(events, "Gyland", lys.start - timedelta(hours=1), 2.0, 21.0, 10.0)
 check("Gyland øko samtidig som Bakke har gudstjeneste", s["mode"] == "øko")
 
+# ---------- tette arrangementer (regresjon: rapportert av Fredrik) ----------
+# Scenario: gudstjeneste ons 12:00–16:00 + tor 12:00–16:00, lead 24 t.
+# Fryktet feil: skru PÅ ons 12:00 (vindu for torsdagen), men skru AV
+# ons 16:00 (onsdagen slutter) → torsdagen blir kald. Med union-vinduer
+# skal komforten vare uavbrutt fra ti 12:00 til tor 16:00.
+print("tette arrangementer (ons 12–16 + tor 12–16, lead 24 t):")
+def d(day, h, m=0):
+    return datetime(2026, 12, day, h, m, tzinfo=OSLO)
+
+onsdag = ev(d(16, 12), d(16, 16), "Bakke kirke", "Konsert onsdag")
+torsdag = ev(d(17, 12), d(17, 16), "Bakke kirke", "Gudstjeneste torsdag")
+events2 = [onsdag, torsdag]
+
+def state_at(day, h, m=0):
+    return schedule.compute_state(events2, "Bakke", d(day, h, m), 24.0, 21.0, 10.0)
+
+s = state_at(16, 12)  # onsdag 12:00 — vinduet for torsdagen åpner NÅ
+# (24 t før tor 12:00 = ons 12:00; onsdagens eget arrangement starter samtidig)
+check("ons 12:00 → komfort (vindu for torsdagen åpner)", s["mode"] == "komfort")
+check("ons 12:00 → neste skifte = tor 16:00", s["next_change"] == d(17, 16))
+
+s = state_at(15, 11, 59)
+check("ti 11:59 → fortsatt øko (vinduet for onsdagen åpner ti 12:00)", s["mode"] == "øko")
+check("ti 11:59 → neste skifte = ti 12:00", s["next_change"] == d(15, 12))
+
+s = state_at(16, 11, 59)
+# onsdagens eget vindu (24 t lead) åpnet ti 12:00 — torsdagens åpner nå;
+# de to vinduene fletter seg → komfort løper uavbrutt ti 12:00 → tor 16:00
+check("ons 11:59 → komfort (vinduene er flettet sammen)", s["mode"] == "komfort")
+check(
+    "ons 11:59 → neste gjenberegning ons 16:00 (modus flippes ikke: torsdag har overdratt)",
+    s["next_change"] == d(16, 16),
+)
+
+for dag, label in ((16, "ons"), (17, "tor")):
+    for t_ in ((12, 0), (13, 0), (16, 0), (16, 1)):
+        s = state_at(dag, *t_)
+        # tor 16:00/16:01 er ETTER arrangementsslutt (end er eksklusiv) → øko
+        forventet = "komfort" if not (dag == 17 and t_[0] >= 16) else "øko"
+        check(
+            f"{label} {t_[0]:02d}:{t_[1]:02d} → {forventet} (aldri av i mellomrommet)",
+            s["mode"] == forventet,
+        )
+        if s["mode"] == "komfort":
+            check(
+                f"{label} {t_[0]:02d}:{t_[1]:02d} → neste skifte = tor 16:00",
+                s["next_change"] == d(17, 16),
+            )
+
+# kommandosporet: simuler koordinatoren hvert minutt — ingen øko-kommando
+# mellom på og av; komfortvinduet er nøyaktig ons 12:00 → tor 16:00
+sist = None
+flips = []
+tt = d(15, 0)
+while tt < d(18, 0):
+    st = schedule.compute_state(events2, "Bakke", tt, 24.0, 21.0, 10.0)
+    if st["mode"] != sist:
+        flips.append((tt, st["mode"]))
+        sist = st["mode"]
+    tt += timedelta(minutes=1)
+komfort = [f for f in flips if f[1] == "komfort"]
+check(
+    "kommandospor: komfort kun ti 12:00 → tor 16:00 (ingen av imellom)",
+    len(komfort) == 1
+    and komfort[0][0] == d(15, 12)
+    and flips[-1] == (d(17, 16), "øko")
+    and len(flips) == 3,
+)
+
+# kortere lead med luft mellom: eco i mellomrommet er riktig
+konsert = ev(d(16, 12), d(16, 16), "Gyland kirke")
+morgen = ev(d(17, 9), d(17, 10), "Gyland kirke")
+s = schedule.compute_state([konsert, morgen], "Gyland", d(16, 18), 2.0, 21.0, 10.0)
+check("luft mellom vinduene → øko i mellomrommet (riktig)", s["mode"] == "øko")
+check("øko → neste skifte = tor 07:00 (2 t før morgen)", s["next_change"] == d(17, 7))
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

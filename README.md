@@ -37,6 +37,11 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
 - Setpunkt sendes bare når ønsket (modus, temp) avviker fra siste kommando —
   DeviReg rapporterer romtemperatur, ikke setpunkt, så ingen state-sjekk.
 - Flere overlappende hendelser på samme sted: varm til den **sist** slutter.
+- **Tette arrangementer**: vinduer som møtes/overlapper (f.eks. arrangement
+  onsdag 12–16 og torsdag 12–16 med 24 t lead) flettes til ett uavbrutt
+  komfortvindu — varmen skrus aldri av i mellomrommet og på igjen, den
+  løper fra første vindu åpner til den siste hendelsen slutter. Regresjonstester
+  for scenarioet ligger i `dev/test_schedule_logic.py`.
 - Null-lengde-hendelser og avlyste hendelser (`STATUS:CANCELLED`) ignoreres.
 - Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
 

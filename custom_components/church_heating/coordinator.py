@@ -1,0 +1,176 @@
+"""Koordinator for Kirkevarme: hent feed, beregn tilstand, bruk setpunkter."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta
+import logging
+from typing import Any
+
+import aiohttp
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_CLIMATE_ENTITY,
+    CONF_COMFORT_TEMP,
+    CONF_ECO_TEMP,
+    CONF_ICS_URL,
+    CONF_LEAD_HOURS,
+    CONF_LOCATION,
+    CONF_MAPPING_ID,
+    CONF_MAPPINGS,
+    CONF_UPDATE_INTERVAL,
+    DEFAULT_UPDATE_INTERVAL,
+)
+from .ics import Event, parse_events
+from .schedule import compute_state
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
+    """Én koordinator per config entry (feed).
+
+    Doble dedup-nivåer som i RoomClimateCoordinator:
+      - last_applied[entity_id] = (modus, temp) — siste kommando vi sendte
+      - vi leser ikke 'temperature'-attributtet som dedup-kilde: DeviReg
+        rapporterer romtemperatur, ikke setpunkt, så state-sjekk ville
+        gitt evige gjenforsøk.
+    """
+
+    def __init__(self, hass: HomeAssistant, entry) -> None:
+        self.entry = entry
+        self.last_applied: dict[str, tuple[str, float]] = {}
+        self.states: dict[str, dict[str, Any]] = {}
+        self._unsub_timer: asyncio.TimerHandle | None = None
+        update_interval = timedelta(
+            minutes=entry.data.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
+        )
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"church_heating_{entry.entry_id}",
+            update_interval=update_interval,
+        )
+
+    @property
+    def mappings(self) -> list[dict[str, Any]]:
+        return list(self.entry.data.get(CONF_MAPPINGS, []))
+
+    async def _async_update_data(self) -> list[Event]:
+        url = self.entry.data[CONF_ICS_URL]
+        session = async_get_clientsession(self.hass)
+        try:
+            resp = await session.get(url, timeout=aiohttp.ClientTimeout(total=60))
+            resp.raise_for_status()
+            text = await resp.text()
+        except aiohttp.ClientError as err:
+            raise UpdateFailed(f"Kunne ikke hente ICS-feed: {err}") from err
+        raw_events = await self.hass.async_add_executor_job(parse_events, text)
+        # Dropp alt som er ferdig for mer enn ett døgn siden
+        cutoff = dt_util.now() - timedelta(days=1)
+        return [e for e in raw_events if e.end > cutoff]
+
+    async def recalculate(self) -> None:
+        """Beregn tilstand per mapping og bruk endringer på climate-entitetene."""
+        if self.data is None:
+            return
+        now = dt_util.now()
+        next_changes: list[datetime] = []
+        for mapping in self.mappings:
+            mid = mapping[CONF_MAPPING_ID]
+            state = compute_state(
+                self.data,
+                mapping[CONF_LOCATION],
+                now,
+                float(mapping.get(CONF_LEAD_HOURS, 2.0)),
+                float(mapping.get(CONF_COMFORT_TEMP, 21.0)),
+                float(mapping.get(CONF_ECO_TEMP, 10.0)),
+            )
+            self.states[mid] = state
+            await self._apply(mapping, state)
+            if state["next_change"] is not None and state["next_change"] > now:
+                next_changes.append(state["next_change"])
+        self.async_update_listeners()
+        self._schedule_next(min(next_changes) if next_changes else None, now)
+
+    async def _apply(self, mapping: dict[str, Any], state: dict[str, Any]) -> None:
+        entity_id = mapping[CONF_CLIMATE_ENTITY]
+        mid = mapping[CONF_MAPPING_ID]
+        mode = state["mode"]
+        temp = state["target_temp"]
+
+        last = self.last_applied.get(entity_id)
+        if last == (mode, temp):
+            return
+
+        entity_state = self.hass.states.get(entity_id)
+        if entity_state is None:
+            _LOGGER.warning(
+                "%s: climate-entitet %s finnes ikke (mapping %s)",
+                self.entry.title,
+                entity_id,
+                mid,
+            )
+            return
+
+        # Komfort: sørg for at thermostaten er i heat-modus før setpunkt
+        if mode == "komfort" and entity_state.state == "off":
+            await self.hass.services.async_call(
+                "climate",
+                "set_hvac_mode",
+                {"entity_id": entity_id, "hvac_mode": "heat"},
+                blocking=True,
+            )
+        await self.hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": entity_id, "temperature": temp},
+            blocking=True,
+        )
+        self.last_applied[entity_id] = (mode, temp)
+        _LOGGER.debug(
+            "%s: %s → %s (%.1f °C)", self.entry.title, entity_id, mode, temp
+        )
+
+    @callback
+    def _schedule_next(
+        self, next_change: datetime | None, now: datetime
+    ) -> None:
+        """Planlegg nøyaktig gjenberegning ved neste modusskifte."""
+        if self._unsub_timer is not None:
+            self._unsub_timer()
+            self._unsub_timer = None
+        if next_change is None:
+            return
+        delay = (next_change - now).total_seconds() + 2
+        if delay <= 0:
+            delay = 2
+        # Timeroverløp: datetime-maks er uendelig langt unna i praksis,
+        # men loop.call_later begrenser til ~68 år — godt nok.
+        self._unsub_timer = async_call_later(
+            self.hass, delay, self._async_timer_fired
+        )
+
+    @callback
+    def _async_timer_fired(self, _now) -> None:
+        self._unsub_timer = None
+        self.hass.async_create_task(self.recalculate())
+
+    @callback
+    def async_force_recalc(self) -> None:
+        self.hass.async_create_task(self.recalculate())
+
+    async def async_shutdown(self) -> None:
+        if self._unsub_timer is not None:
+            self._unsub_timer()
+            self._unsub_timer = None
+        await super().async_shutdown()
+
+
+class UpdateFailed(Exception):
+    """Feil ved henting av feed."""

@@ -1,0 +1,220 @@
+"""Config flow for Kirkevarme.
+
+Steg 1 (user): ICS-URL + oppdateringsintervall.
+Options flow:  legg til / fjern sted-mappings, endre feedinnstillinger.
+"""
+from __future__ import annotations
+
+from typing import Any
+import uuid
+
+import voluptuous as vol
+
+from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
+
+from .const import (
+    CONF_CLIMATE_ENTITY,
+    CONF_COMFORT_TEMP,
+    CONF_ECO_TEMP,
+    CONF_ICS_URL,
+    CONF_LEAD_HOURS,
+    CONF_LOCATION,
+    CONF_MAPPING_ID,
+    CONF_MAPPINGS,
+    CONF_UPDATE_INTERVAL,
+    DEFAULT_COMFORT_TEMP,
+    DEFAULT_ECO_TEMP,
+    DEFAULT_LEAD_HOURS,
+    DEFAULT_UPDATE_INTERVAL,
+    DOMAIN,
+)
+
+
+def _mapping_schema(mapping: dict[str, Any] | None = None) -> vol.Schema:
+    m = mapping or {}
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_LOCATION, default=m.get(CONF_LOCATION, "")
+            ): TextSelector(),
+            vol.Required(
+                CONF_CLIMATE_ENTITY, default=m.get(CONF_CLIMATE_ENTITY)
+            ): EntitySelector(EntitySelectorConfig(domain="climate")),
+            vol.Required(
+                CONF_COMFORT_TEMP,
+                default=m.get(CONF_COMFORT_TEMP, DEFAULT_COMFORT_TEMP),
+            ): NumberSelector(NumberSelectorConfig(min=5, max=35, step=0.5)),
+            vol.Required(
+                CONF_ECO_TEMP,
+                default=m.get(CONF_ECO_TEMP, DEFAULT_ECO_TEMP),
+            ): NumberSelector(NumberSelectorConfig(min=0, max=20, step=0.5)),
+            vol.Required(
+                CONF_LEAD_HOURS,
+                default=m.get(CONF_LEAD_HOURS, DEFAULT_LEAD_HOURS),
+            ): NumberSelector(NumberSelectorConfig(min=0.5, max=24, step=0.5)),
+        }
+    )
+
+
+class ChurchHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """Opprett en ny feed-entry."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input=None) -> FlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url: str = user_input[CONF_ICS_URL].strip()
+            if not url.lower().startswith(("http://", "https://", "webcal://")):
+                errors[CONF_ICS_URL] = "invalid_url"
+            else:
+                if url.lower().startswith("webcal://"):
+                    url = "https://" + url[len("webcal://") :]
+                # Unike entrys per URL
+                await self.async_set_unique_id(url)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title="Kirkevarme",
+                    data={
+                        CONF_ICS_URL: url,
+                        CONF_UPDATE_INTERVAL: user_input.get(
+                            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+                        ),
+                        CONF_MAPPINGS: [],
+                    },
+                )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_ICS_URL): TextSelector(),
+                    vol.Required(
+                        CONF_UPDATE_INTERVAL, default=DEFAULT_UPDATE_INTERVAL
+                    ): NumberSelector(NumberSelectorConfig(min=5, max=720, step=5)),
+                }
+            ),
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> ChurchHeatingOptionsFlow:
+        return ChurchHeatingOptionsFlow(config_entry)
+
+
+class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
+    """Administrer sted-mappings og feedinnstillinger."""
+
+    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
+        self.config_entry = config_entry
+        self._pending: dict[str, Any] | None = None
+
+    async def async_step_init(self, user_input=None) -> FlowResult:
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["add_location", "remove_location", "feed_settings"],
+        )
+
+    async def async_step_add_location(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        if user_input is not None:
+            mappings = list(
+                self.config_entry.data.get(CONF_MAPPINGS, [])
+            )
+            mappings.append(
+                {
+                    CONF_MAPPING_ID: uuid.uuid4().hex[:12],
+                    CONF_LOCATION: user_input[CONF_LOCATION],
+                    CONF_CLIMATE_ENTITY: user_input[CONF_CLIMATE_ENTITY],
+                    CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
+                    CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
+                    CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+                }
+            )
+            return self._save(mappings)
+        return self.async_show_form(
+            step_id="add_location", data_schema=_mapping_schema()
+        )
+
+    async def async_step_remove_location(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        mappings = list(self.config_entry.data.get(CONF_MAPPINGS, []))
+        if not mappings:
+            return self.async_abort(reason="no_mappings")
+        if user_input is not None:
+            to_remove = set(user_input[CONF_MAPPINGS])
+            mappings = [
+                m for m in mappings if m[CONF_MAPPING_ID] not in to_remove
+            ]
+            return self._save(mappings)
+        choices = {
+            m[CONF_MAPPING_ID]: (
+                f"{m[CONF_LOCATION]} → {m[CONF_CLIMATE_ENTITY]}"
+            )
+            for m in mappings
+        }
+        return self.async_show_form(
+            step_id="remove_location",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_MAPPINGS): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(choices.keys()),
+                            multiple=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "choices": "\n".join(choices.values()),
+            },
+        )
+
+    async def async_step_feed_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        if user_input is not None:
+            new_data = {**self.config_entry.data}
+            new_data[CONF_ICS_URL] = user_input[CONF_ICS_URL].strip()
+            new_data[CONF_UPDATE_INTERVAL] = int(
+                user_input[CONF_UPDATE_INTERVAL]
+            )
+            return self.async_create_entry(title="", data=new_data)
+        return self.async_show_form(
+            step_id="feed_settings",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_ICS_URL,
+                        default=self.config_entry.data[CONF_ICS_URL],
+                    ): TextSelector(),
+                    vol.Required(
+                        CONF_UPDATE_INTERVAL,
+                        default=self.config_entry.data.get(
+                            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+                        ),
+                    ): NumberSelector(NumberSelectorConfig(min=5, max=720, step=5)),
+                }
+            ),
+        )
+
+    def _save(self, mappings: list[dict[str, Any]]) -> FlowResult:
+        new_data = {**self.config_entry.data, CONF_MAPPINGS: mappings}
+        return self.async_create_entry(title="", data=new_data)

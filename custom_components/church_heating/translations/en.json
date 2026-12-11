@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add calendar feed",
+        "description": "Paste the URL of the iCalendar feed (e.g. ChurchHub).",
+        "data": {
+          "ics_url": "ICS feed URL",
+          "update_interval": "Update interval (minutes)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Invalid URL — must start with http://, https:// or webcal://"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Church heating",
+        "menu_options": {
+          "add_location": "Add location (map to climate)",
+          "remove_location": "Remove location",
+          "feed_settings": "Edit feed settings"
+        }
+      },
+      "add_location": {
+        "title": "New location",
+        "description": "Matched against the event's LOCATION field (case-insensitive substring).",
+        "data": {
+          "location": "Location (text from LOCATION field)",
+          "climate_entity": "Climate entity (DeviReg)",
+          "comfort_temp": "Comfort temperature during event (°C)",
+          "eco_temp": "Eco/frost temperature outside events (°C)",
+          "lead_hours": "Heating starts (hours before event)"
+        }
+      },
+      "remove_location": {
+        "title": "Remove location",
+        "description": "Select the locations to remove:\n\n{choices}",
+        "data": {
+          "mappings": "Locations to remove"
+        }
+      },
+      "feed_settings": {
+        "title": "Feed settings",
+        "data": {
+          "ics_url": "ICS feed URL",
+          "update_interval": "Update interval (minutes)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_mappings": {
+      "message": "No locations configured yet."
+    }
+  }
+}

@@ -1,0 +1,51 @@
+"""Kirkevarme — varmestyring av kirker basert på ICS-kalenderfeed.
+
+Én config entry per feed. Sted→climate-mappings ligger i entry-data
+(administreres via options flow).
+"""
+from __future__ import annotations
+
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.const import Platform
+
+from .coordinator import ChurchHeatingCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS: list[Platform] = [Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Sett opp integrasjonen (YAML-konfig støttes ikke)."""
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Sett opp én feed: hent koordinator, første refresh, plattformer."""
+    coordinator = ChurchHeatingCoordinator(hass, entry)
+    await coordinator.async_config_entry_first_refresh()
+    await coordinator.recalculate()
+
+    hass.data.setdefault("church_heating", {})[entry.entry_id] = coordinator
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    return True
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Options endret → last inn hele entryet (koordinator re-leser mappings)."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Fjern entry: stopp timer, unload plattformer."""
+    coordinator: ChurchHeatingCoordinator = hass.data["church_heating"].pop(
+        entry.entry_id
+    )
+    await coordinator.async_shutdown()
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

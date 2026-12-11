@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Legg til kalenderfeed",
+        "description": "Lim inn URL-en til ICS-kalenderfeeden (f.eks. ChurchHub).",
+        "data": {
+          "ics_url": "URL til ICS-feed",
+          "update_interval": "Oppdateringsintervall (minutter)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Ugyldig URL — må starte med http://, https:// eller webcal://"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kirkevarme",
+        "menu_options": {
+          "add_location": "Legg til sted (mapping til climate)",
+          "remove_location": "Fjern sted",
+          "feed_settings": "Endre feedinnstillinger"
+        }
+      },
+      "add_location": {
+        "title": "Nytt sted",
+        "description": "Matchet mot hendelsens LOCATION-felt (case-insensitivt, delstreng).",
+        "data": {
+          "location": "Sted (tekst fra LOCATION-feltet)",
+          "climate_entity": "Climate-entitet (DeviReg)",
+          "comfort_temp": "Komforttemperatur under arrangement (°C)",
+          "eco_temp": "Øko/frost-temperatur utenfor arrangement (°C)",
+          "lead_hours": "Oppvarming starter (timer før arrangement)"
+        }
+      },
+      "remove_location": {
+        "title": "Fjern sted",
+        "description": "Velg stedene som skal fjernes:\n\n{choices}",
+        "data": {
+          "mappings": "Steder som skal fjernes"
+        }
+      },
+      "feed_settings": {
+        "title": "Feedinnstillinger",
+        "data": {
+          "ics_url": "URL til ICS-feed",
+          "update_interval": "Oppdateringsintervall (minutter)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_mappings": {
+      "message": "Ingen steder er konfigurert ennå."
+    }
+  }
+}

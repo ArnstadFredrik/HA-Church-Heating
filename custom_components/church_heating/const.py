@@ -1,0 +1,25 @@
+"""Konstanter for Kirkevarme."""
+from __future__ import annotations
+
+DOMAIN = "church_heating"
+
+CONF_ICS_URL = "ics_url"
+CONF_UPDATE_INTERVAL = "update_interval"
+CONF_MAPPINGS = "mappings"
+
+# Felt i hver mapping
+CONF_MAPPING_ID = "id"
+CONF_LOCATION = "location"
+CONF_CLIMATE_ENTITY = "climate_entity"
+CONF_COMFORT_TEMP = "comfort_temp"
+CONF_ECO_TEMP = "eco_temp"
+CONF_LEAD_HOURS = "lead_hours"
+
+DEFAULT_UPDATE_INTERVAL = 30  # minutter mellom feed-henting
+DEFAULT_COMFORT_TEMP = 21.0
+DEFAULT_ECO_TEMP = 10.0
+DEFAULT_LEAD_HOURS = 2.0
+
+# Tilstandsverdier for sensorene (norsk, følger HA-Room-Climate-konvensjonen)
+MODE_COMFORT = "komfort"
+MODE_ECO = "øko"

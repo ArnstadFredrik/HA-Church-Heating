@@ -1,0 +1,12 @@
+{
+  "domain": "church_heating",
+  "name": "Kirkevarme",
+  "codeowners": ["@ArnstadFredrik"],
+  "config_flow": true,
+  "documentation": "https://github.com/ArnstadFredrik/HA-Church-Heating",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ArnstadFredrik/HA-Church-Heating/issues",
+  "requirements": [],
+  "single_config_entry": false,
+  "version": "0.1.0"
+}

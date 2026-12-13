@@ -13,6 +13,7 @@ CONF_MAPPING_ID = "id"
 CONF_LOCATION = "location"
 CONF_CLIMATE_ENTITY = "climate_entity"
 CONF_WEATHER_ENTITY = "weather_entity"
+CONF_DELAY_OFF_MINUTES = "delay_off_minutes"
 CONF_COMFORT_TEMP = "comfort_temp"
 CONF_ECO_TEMP = "eco_temp"
 CONF_LEAD_HOURS = "lead_hours"
@@ -26,6 +27,9 @@ UNIT_TEMP = "°C"
 
 # Maks antall oppvarmingsmålinger som beholdes per entry
 HEATING_DATA_MAX_POINTS = 60
+
+# Standard ettervarme etter arrangementslutt, pr sted (minutter)
+DEFAULT_DELAY_OFF_MINUTES = 60.0
 
 # Sikkerhetsgrense: oppvarmingsøkter eldre enn dette avsluttes og
 # registreres som «temp ikke nådd» (f.eks. hvis vinduet aldri sluttet rent)

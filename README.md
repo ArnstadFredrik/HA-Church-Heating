@@ -65,6 +65,10 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   60 målinger, persistert). Sensorer: **estimert oppvarmingstid** (lineær
   regresjon mot utetemp, ≥3 målinger kreves) og **oppvarmingsdata**
   (antall målinger + siste). Grunnlaget for automatisk lead-tid på sikt.
+- **Ettervarme (delay off) pr sted**: komfort beholdes et valgbart antall
+  minutter etter arrangementslutt (standard 60, justerbar 0–720 i «Legg
+  til/Rediger sted»). Flettes automatisk med påfølgende vinduer — ingen
+  øko-bru mellom ettervarme og neste arrangements lead-vindu.
 - **Økter uten temp nådd registreres også**: hvis innetempen ikke når
   komfortmålet før vinduet slutter (eller 36 t maks øktid), lagres
   målingen med `reached: false` og sluttårsak — og holdes utenom

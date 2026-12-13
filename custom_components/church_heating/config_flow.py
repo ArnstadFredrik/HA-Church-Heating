@@ -28,6 +28,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_COMFORT_TEMP,
+    CONF_DELAY_OFF_MINUTES,
     CONF_ECO_TEMP,
     CONF_ICS_URL,
     CONF_LEAD_HOURS,
@@ -38,6 +39,7 @@ from .const import (
     CONF_UPDATE_INTERVAL,
     CONF_WEATHER_ENTITY,
     DEFAULT_COMFORT_TEMP,
+    DEFAULT_DELAY_OFF_MINUTES,
     DEFAULT_ECO_TEMP,
     DEFAULT_LEAD_HOURS,
     DEFAULT_UPDATE_INTERVAL,
@@ -67,6 +69,12 @@ def _mapping_schema(mapping: dict[str, Any] | None = None) -> vol.Schema:
             CONF_LEAD_HOURS,
             default=m.get(CONF_LEAD_HOURS, DEFAULT_LEAD_HOURS),
         ): NumberSelector(NumberSelectorConfig(min=0.5, max=24, step=0.5)),
+        vol.Required(
+            CONF_DELAY_OFF_MINUTES,
+            default=m.get(
+                CONF_DELAY_OFF_MINUTES, DEFAULT_DELAY_OFF_MINUTES
+            ),
+        ): NumberSelector(NumberSelectorConfig(min=0, max=720, step=15)),
     }
     weather = m.get(CONF_WEATHER_ENTITY)
     if weather:
@@ -201,6 +209,7 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                 CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
                 CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
                 CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+                CONF_DELAY_OFF_MINUTES: float(user_input[CONF_DELAY_OFF_MINUTES]),
                 CONF_WEATHER_ENTITY: user_input.get(CONF_WEATHER_ENTITY),
             }
             mappings = [
@@ -227,6 +236,9 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                     CONF_COMFORT_TEMP: float(user_input[CONF_COMFORT_TEMP]),
                     CONF_ECO_TEMP: float(user_input[CONF_ECO_TEMP]),
                     CONF_LEAD_HOURS: float(user_input[CONF_LEAD_HOURS]),
+                    CONF_DELAY_OFF_MINUTES: float(
+                        user_input[CONF_DELAY_OFF_MINUTES]
+                    ),
                     CONF_WEATHER_ENTITY: user_input.get(CONF_WEATHER_ENTITY),
                 }
             )

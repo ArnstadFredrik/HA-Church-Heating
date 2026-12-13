@@ -327,6 +327,38 @@ check("miks: kun reached-tellende påvirker estimat", schedule.estimate_heating_
      {"outdoor_temp": -5.0, "duration_min": 800.0, "reached": False}], 5.0
 ) == 105.0)
 
+# ---------- delay off (ettervarme) ----------
+print("compute_state med delay_off_minutes:")
+arr = ev(d(10, 10), d(10, 14), "Bakke")  # onsdag 10:00–14:00
+
+# 30 min etter slutt, 60 min ettervarme → fortsatt komfort
+s = schedule.compute_state([arr], "Bakke", d(10, 14, 30), 2.0, 21.0, 10.0, 60.0)
+check("ettervarme: komfort 30 min etter slutt", s["mode"] == "komfort")
+# 59 min etter slutt → fortsatt komfort (end eksklusiv)
+s = schedule.compute_state([arr], "Bakke", d(10, 14, 59), 2.0, 21.0, 10.0, 60.0)
+check("ettervarme: komfort 59 min etter slutt", s["mode"] == "komfort")
+check("next_change = slutt + ettervarme", s["next_change"] == d(10, 15, 0))
+# 60 min etter slutt → øko (end eksklusiv)
+s = schedule.compute_state([arr], "Bakke", d(10, 15, 0), 2.0, 21.0, 10.0, 60.0)
+check("ettervarme: øko 60 min etter slutt", s["mode"] == "øko")
+# 0 ettervarme → øko straks (regresjon mot tidligere oppførsel)
+s = schedule.compute_state([arr], "Bakke", d(10, 14, 1), 2.0, 21.0, 10.0, 0.0)
+check("ettervarme 0: øko 1 min etter slutt", s["mode"] == "øko")
+# standardverdi i compute_state-signaturen er 0 (bakoverkompatibelt)
+s = schedule.compute_state([arr], "Bakke", d(10, 14, 1), 2.0, 21.0, 10.0)
+check("mangler parameter → ingen ettervarme (bakoverkompatibelt)", s["mode"] == "øko")
+# ettervarme flettes med neste vindu: arr 10-14 + arr 14-17 (neste dag kortere gap)
+arr2 = ev(d(10, 12), d(10, 16), "Bakke")  # slutter 16:00
+arr3 = ev(d(10, 16, 30), d(10, 17, 30), "Bakke")  # 16:30-17:30
+s = schedule.compute_state([arr2, arr3], "Bakke", d(10, 16, 10), 2.0, 21.0, 10.0, 60.0)
+check("ettervarme + neste arrangement: ingen øko-bru", s["mode"] == "komfort")
+check("next_change = neste slutt + ettervarme", s["next_change"] == d(10, 18, 30))
+# lead-regresjon: neste vindu starter FØR ettervarmen slutter → komfort fortsetter
+arr4 = ev(d(10, 15), d(10, 17), "Bakke")  # slutter 17:00
+arr5 = ev(d(11, 13), d(11, 14), "Bakke")  # torsdag 13:00-14:00, lead 24h → vindu fra ons 13:00
+s = schedule.compute_state([arr4, arr5], "Bakke", d(10, 17, 30), 24.0, 21.0, 10.0, 60.0)
+check("ettervarme møter lead-vindu: komfort uten avbrudd", s["mode"] == "komfort")
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

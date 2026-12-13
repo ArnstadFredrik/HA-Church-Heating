@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_COMFORT_TEMP,
+    CONF_DELAY_OFF_MINUTES,
     CONF_ECO_TEMP,
     CONF_ICS_URL,
     CONF_LEAD_HOURS,
@@ -31,6 +32,7 @@ from .const import (
     CONF_NOTIFY_TRANSITIONS,
     CONF_UPDATE_INTERVAL,
     CONF_WEATHER_ENTITY,
+    DEFAULT_DELAY_OFF_MINUTES,
     DEFAULT_UPDATE_INTERVAL,
     EVENT_TRANSITION,
     HEATING_DATA_MAX_POINTS,
@@ -270,6 +272,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 float(mapping.get(CONF_LEAD_HOURS, 2.0)),
                 float(mapping.get(CONF_COMFORT_TEMP, 21.0)),
                 float(mapping.get(CONF_ECO_TEMP, 10.0)),
+                float(
+                    mapping.get(CONF_DELAY_OFF_MINUTES, DEFAULT_DELAY_OFF_MINUTES)
+                ),
             )
             self.states[mid] = state
             applied = await self._apply(mapping, state)

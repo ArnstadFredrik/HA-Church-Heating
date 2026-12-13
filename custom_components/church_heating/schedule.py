@@ -40,6 +40,7 @@ def compute_state(
     lead_hours: float,
     comfort_temp: float,
     eco_temp: float,
+    delay_off_minutes: float = 0.0,
 ) -> dict:
     """Beregn ønsket tilstand for ett sted akkurat nå.
 
@@ -50,16 +51,20 @@ def compute_state(
       current_event   — tidligste aktive hendelse (None hvis øko)
       next_event      — neste kommende hendelse (None hvis ingen)
       next_change     — datetime for neste planlagte skifte (None hvis ukjent)
+
+    delay_off_minutes: ettervarme — komfort beholdes så lenge etter
+    arrangementslutt (0 = øko straks hendelsen er over).
     """
     lead = timedelta(hours=lead_hours)
+    ettervarme = timedelta(minutes=delay_off_minutes)
     relevant = relevant_events(events, mapping_location)
 
-    active = [e for e in relevant if e.start - lead <= now < e.end]
-    upcoming = [e for e in relevant if e.end > now and e not in active]
+    active = [e for e in relevant if e.start - lead <= now < e.end + ettervarme]
+    upcoming = [e for e in relevant if e.end + ettervarme > now and e not in active]
 
     if active:
-        # Flere overlappende hendelser: varm til den SISTE slutter
-        end = max(e.end for e in active)
+        # Flere overlappende hendelser: varm til den SISTE slutter (+ ettervarme)
+        end = max(e.end for e in active) + ettervarme
         next_event = min(upcoming, key=lambda e: e.start) if upcoming else None
         next_change = end
         return {

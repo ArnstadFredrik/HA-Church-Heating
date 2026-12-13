@@ -34,7 +34,8 @@
           "climate_entity": "Climate-entitet (DeviReg)",
           "comfort_temp": "Komforttemperatur under arrangement (°C)",
           "eco_temp": "Øko/frost-temperatur utenfor arrangement (°C)",
-          "lead_hours": "Oppvarming starter (timer før arrangement)"
+          "lead_hours": "Oppvarming starter (timer før arrangement)",
+          "delay_off_minutes": "Ettervarme etter arrangement (minutter, standard 60)"
         }
       },
       "add_location": {
@@ -46,7 +47,8 @@
           "weather_entity": "Vær-entitet (valgfritt, for estimering av oppvarmingstid)",
           "comfort_temp": "Komforttemperatur under arrangement (°C)",
           "eco_temp": "Øko/frost-temperatur utenfor arrangement (°C)",
-          "lead_hours": "Oppvarming starter (timer før arrangement)"
+          "lead_hours": "Oppvarming starter (timer før arrangement)",
+          "delay_off_minutes": "Ettervarme etter arrangement (minutter, standard 60)"
         }
       },
       "remove_location": {

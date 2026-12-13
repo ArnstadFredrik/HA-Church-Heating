@@ -185,7 +185,7 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
         home_sections.append(
             _grid(
                 {"type": "heading", "heading": "Kalender"},
-                {"type": "calendar", "entities": calendars, "initial_view": "listUpcoming"},
+                {"type": "calendar", "entities": calendars, "initial_view": "listWeek"},
             )
         )
 

@@ -112,6 +112,15 @@ class ChurchHeatingStatusSensor(_ChurchHeatingBase):
             "eco_temp": float(mapping.get(CONF_ECO_TEMP, 10.0)),
             "lead_hours": float(mapping.get(CONF_LEAD_HOURS, 2.0)),
         }
+        # Aktuell temp fra klima-entiteten — vises på dashbord-tiles
+        climate = self.hass.states.get(mapping[CONF_CLIMATE_ENTITY])
+        if climate is not None:
+            try:
+                attrs["current_temperature"] = float(
+                    climate.attributes.get("current_temperature")
+                )
+            except (TypeError, ValueError):
+                pass
         if state:
             current = state.get("current_event")
             nxt = state.get("next_event")

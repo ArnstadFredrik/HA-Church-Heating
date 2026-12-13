@@ -53,7 +53,7 @@ def _calendar_entities(hass: HomeAssistant) -> list[str]:
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.disabled_by:
             continue
-        for suffix in ("events", "plan"):
+        for suffix in ("plan",):
             eid = reg.async_get_entity_id(
                 "calendar", DOMAIN, f"{entry.entry_id}-{suffix}"
             )
@@ -145,6 +145,7 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
             "entity": sted["sensors"]["status"],
             "name": sted["name"],
             "vertical": True,
+            "state_content": ["state", "current_temperature"],
             "tap_action": {
                 "action": "navigate",
                 "navigation_path": f"/{DASHBOARD_URL_PATH}/{sted['path']}",
@@ -205,6 +206,13 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
                 _grid(
                     {"type": "heading", "heading": "Temperatur"},
                     {"type": "thermostat", "entity": sted["climate"]},
+                    {
+                        "type": "tile",
+                        "entity": sted["climate"],
+                        "name": "Aktuell temp",
+                        "state_content": ["current_temperature"],
+                        "icon": "mdi:thermometer",
+                    },
                 )
             )
         status_cards = [

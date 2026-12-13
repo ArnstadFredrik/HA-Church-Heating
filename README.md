@@ -65,6 +65,10 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   60 målinger, persistert). Sensorer: **estimert oppvarmingstid** (lineær
   regresjon mot utetemp, ≥3 målinger kreves) og **oppvarmingsdata**
   (antall målinger + siste). Grunnlaget for automatisk lead-tid på sikt.
+- **Økter uten temp nådd registreres også**: hvis innetempen ikke når
+  komfortmålet før vinduet slutter (eller 36 t maks øktid), lagres
+  målingen med `reached: false` og sluttårsak — og holdes utenom
+  estimatregresjonen, som kun bruker målinger der temp ble nådd.
 - Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
 
 ## Sensorer

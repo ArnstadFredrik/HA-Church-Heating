@@ -315,6 +315,17 @@ check("nesten like utetemper → gjennomsnitt", schedule.estimate_heating_minute
      {"outdoor_temp": 5.05, "duration_min": 62.0},
      {"outdoor_temp": 5.1, "duration_min": 64.0}], 5.0
 ) == 62.0)
+check("reached=False utelates fra grunnlaget", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 0.0, "duration_min": 120.0, "reached": False},
+     {"outdoor_temp": 10.0, "duration_min": 90.0},
+     {"outdoor_temp": 20.0, "duration_min": 60.0}], 5.0
+) is None)
+check("miks: kun reached-tellende påvirker estimat", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 0.0, "duration_min": 120.0},
+     {"outdoor_temp": 10.0, "duration_min": 90.0},
+     {"outdoor_temp": 20.0, "duration_min": 60.0},
+     {"outdoor_temp": -5.0, "duration_min": 800.0, "reached": False}], 5.0
+) == 105.0)
 
 # ---------- oppsummering ----------
 print()

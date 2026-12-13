@@ -27,6 +27,10 @@ UNIT_TEMP = "°C"
 # Maks antall oppvarmingsmålinger som beholdes per entry
 HEATING_DATA_MAX_POINTS = 60
 
+# Sikkerhetsgrense: oppvarmingsøkter eldre enn dette avsluttes og
+# registreres som «temp ikke nådd» (f.eks. hvis vinduet aldri sluttet rent)
+MAX_HEATING_SESSION_SECONDS = 36 * 3600
+
 # Tilstandsverdier for sensorene (norsk, følger HA-Room-Climate-konvensjonen)
 MODE_COMFORT = "komfort"
 MODE_ECO = "øko"

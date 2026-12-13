@@ -207,9 +207,13 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.heating_data
-        completed = [p for p in data if p.get("duration_min") is not None]
+        completed = [
+            p for p in data if p.get("duration_min") is not None and p.get("reached", True)
+        ]
+        uten = [p for p in data if p.get("reached") is False]
         attrs: dict[str, Any] = {
             "antall_målinger": len(completed),
+            "uten_temp_nådd": len(uten),
             "weather_entity": self._mapping.get(CONF_WEATHER_ENTITY),
             "utetemp_nå": self._outdoor_now(),
         }
@@ -231,14 +235,20 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
     @property
     def native_value(self) -> StateType:
         return len(
-            [p for p in self.coordinator.heating_data if p.get("duration_min") is not None]
+            [
+                p
+                for p in self.coordinator.heating_data
+                if p.get("duration_min") is not None and p.get("reached", True)
+            ]
         )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.heating_data
+        uten = [p for p in data if p.get("reached") is False]
         return {
             "målinger": data[-5:],
+            "uten_temp_nådd": len(uten),
             "pågående_økt": self.coordinator.heating_start.get(
                 self._mapping[CONF_CLIMATE_ENTITY]
             ),

@@ -34,6 +34,7 @@ from .const import (
     DEFAULT_UPDATE_INTERVAL,
     EVENT_TRANSITION,
     HEATING_DATA_MAX_POINTS,
+    MAX_HEATING_SESSION_SECONDS,
     merged_entry_data,
 )
 from .ics import Event, parse_events
@@ -175,6 +176,55 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "comfort_temp": temp,
         }
 
+    def _finalize_heating_session(
+        self,
+        entity_id: str,
+        track: dict[str, Any],
+        now,
+        current: float | None,
+        reason: str,
+    ) -> None:
+        """Registrer en oppvarmingsøkt — fullført ELLER uten temp nådd.
+
+        Ufullstendige økter (reached=False) holdes i dataene med sluttårsak
+        slik at auto-lead-modellen på sikt kan skille «nådde målet» fra
+        «varmetapet vant».
+        """
+        reached = current is not None and current >= track["comfort_temp"] - 0.5
+        duration_min = round((now - track["start_ts"]).total_seconds() / 60, 1)
+        self.heating_data.append(
+            {
+                "start_ts": track["start_ts"].isoformat(),
+                "outdoor_temp": track["outdoor_temp"],
+                "indoor_start": track["indoor_start"],
+                "comfort_temp": track["comfort_temp"],
+                "duration_min": duration_min,
+                "reached": reached,
+                "sluttarsak": reason if not reached else "temp nådd",
+            }
+        )
+        self.heating_start.pop(entity_id, None)
+        self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
+        self.hass.async_create_task(self._persist_heating_data())
+        if reached:
+            _LOGGER.debug(
+                "%s: oppvarmingsmåling %s: %.1f min (temp nådd)",
+                self.entry.title,
+                entity_id,
+                duration_min,
+            )
+        else:
+            _LOGGER.info(
+                "%s: oppvarming %s nådde ikke målet (%.1f min, mål %.1f °C, "
+                "slutt %.1f °C, ute %.1f °C) — registrert med reached=false",
+                self.entry.title,
+                entity_id,
+                duration_min,
+                track["comfort_temp"],
+                current if current is not None else -99.0,
+                track["outdoor_temp"] if track["outdoor_temp"] is not None else -99.0,
+            )
+
     @property
     def mappings(self) -> list[dict[str, Any]]:
         return list(merged_entry_data(self.entry).get(CONF_MAPPINGS, []))
@@ -200,6 +250,17 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         now = dt_util.now()
         next_changes: list[datetime] = []
         had_missing = False
+        # Sikkerhet: økter eldre enn maks øktid avsluttes som «temp ikke nådd»
+        for entity_id, track in list(self.heating_start.items()):
+            if (now - track["start_ts"]).total_seconds() > MAX_HEATING_SESSION_SECONDS:
+                st = self.hass.states.get(entity_id)
+                self._finalize_heating_session(
+                    entity_id,
+                    track,
+                    now,
+                    st.attributes.get("current_temperature") if st else None,
+                    "maks øktid overskredet",
+                )
         for mapping in self.mappings:
             mid = mapping[CONF_MAPPING_ID]
             state = compute_state(
@@ -278,13 +339,28 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             return False
         self.last_applied[entity_id] = (mode, temp)
         await self._persist_last_applied()
-        # Oppvarmingsdata: start ny måleøkt når vi går til komfort
-        # (eller hever målet mens komfort allerede er aktiv)
+        # Oppvarmingsdata: avslutt pågående økt ved komfortslutt/senket mål
+        # (registreres selv om temp ikke ble nådd), start ny økt ved
+        # komfortstart eller hevet mål
+        track = self.heating_start.get(entity_id)
+        current = entity_state.attributes.get("current_temperature")
+        now = dt_util.now()
+        if track is not None and (
+            mode != "komfort" or temp < track["comfort_temp"] - 0.05
+        ):
+            self._finalize_heating_session(
+                entity_id, track, now, current, "komfort slutt"
+            )
+            track = None
         if mode == "komfort" and (
             prev is None
             or prev[0] != "komfort"
             or temp > prev[1] + 0.05
         ):
+            if track is not None:
+                self._finalize_heating_session(
+                    entity_id, track, now, current, "nytt mål"
+                )
             self._start_heating_tracking(mapping, entity_state, temp)
         # Pending-apply-vindu: rapporter som matcher temp bekrefter kommandoen;
         # avvik innenfor grace-vinduet er ekko/overføring, ikke manuell endring
@@ -345,26 +421,8 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if track is not None:
             current = new_state.attributes.get("current_temperature")
             if current is not None and current >= track["comfort_temp"] - 0.5:
-                duration_min = round((now - track["start_ts"]).total_seconds() / 60, 1)
-                self.heating_data.append(
-                    {
-                        "start_ts": track["start_ts"].isoformat(),
-                        "outdoor_temp": track["outdoor_temp"],
-                        "indoor_start": track["indoor_start"],
-                        "comfort_temp": track["comfort_temp"],
-                        "duration_min": duration_min,
-                    }
-                )
-                del self.heating_start[entity_id]
-                self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
-                self.hass.async_create_task(self._persist_heating_data())
-                _LOGGER.debug(
-                    "%s: oppvarmingsmåling for %s: %.1f min (ute %.1f °C, inn start %.1f °C)",
-                    self.entry.title,
-                    mapping[CONF_LOCATION],
-                    duration_min,
-                    track["outdoor_temp"] if track["outdoor_temp"] is not None else -99,
-                    track["indoor_start"] if track["indoor_start"] is not None else -99,
+                self._finalize_heating_session(
+                    entity_id, track, now, current, "temp nådd"
                 )
 
         if not external:

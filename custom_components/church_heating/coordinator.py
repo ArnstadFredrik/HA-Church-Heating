@@ -430,6 +430,10 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                     entity_id, track, now, current, "temp nådd"
                 )
 
+        # Fersk current_temperature m.m. til sensorene — ellers blir
+        # temp-attributten stående inntil neste poll (30 min)
+        self.async_update_listeners()
+
         if not external:
             return
         signature = (reported_temp, reported_hvac)

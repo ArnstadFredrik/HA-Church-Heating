@@ -375,10 +375,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "%s: %s → %s (%.1f °C)", self.entry.title, entity_id, mode, temp
         )
         self._announce_transition(mapping, state, prev is not None)
+        # Leveringsfeil-episode avsluttet: kommandoen gikk endelig frem
+        self._notify_delivery_ok(mapping)
         return True
 
     @callback
-    def _async_on_climate_change(self, event: Event) -> None:
+    def _async_on_climate_change(self, event) -> None:
         """Klima-entiteten endret seg — sjekk for eksterne (manuelle) endringer."""
         entity_id = event.data["entity_id"]
         new_state = event.data.get("new_state")
@@ -399,6 +401,14 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             self._notify_delivery_issue(
                 mapping, "climate-entiteten er utilgjengelig"
             )
+            return
+
+        old_state = event.data.get("old_state")
+        if old_state is not None and old_state.state in ("unavailable", "unknown"):
+            # Entiteten kom tilbake — gjenberegning NÅ slik at «i drift
+            # igjen»-bekreftelsen og evt. manglende kommandoer ikke venter
+            # på neste poll/planlagt skifte
+            self.hass.async_create_task(self.recalculate())
             return
 
         reported_temp = new_state.attributes.get("temperature")

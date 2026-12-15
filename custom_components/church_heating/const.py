@@ -31,6 +31,12 @@ HEATING_DATA_MAX_POINTS = 60
 # Standard ettervarme etter arrangementslutt, pr sted (minutter)
 DEFAULT_DELAY_OFF_MINUTES = 60.0
 
+# Grønnsgrense før «climate-entitet utilgjengelig»-varsel (minutter):
+# korte devismart-blipp / sakenhetsregistrering under oppstart skal
+# ikke varsle — varsel først når utilgjengeligheten varer lenger enn dette
+CONF_OFFLINE_GRACE_MINUTES = "offline_grace_minutes"
+DEFAULT_OFFLINE_GRACE_MINUTES = 5.0
+
 # Sikkerhetsgrense: oppvarmingsøkter eldre enn dette avsluttes og
 # registreres som «temp ikke nådd» (f.eks. hvis vinduet aldri sluttet rent)
 MAX_HEATING_SESSION_SECONDS = 36 * 3600

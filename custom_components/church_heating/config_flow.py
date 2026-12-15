@@ -36,12 +36,14 @@ from .const import (
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
     CONF_NOTIFY_TRANSITIONS,
+    CONF_OFFLINE_GRACE_MINUTES,
     CONF_UPDATE_INTERVAL,
     CONF_WEATHER_ENTITY,
     DEFAULT_COMFORT_TEMP,
     DEFAULT_DELAY_OFF_MINUTES,
     DEFAULT_ECO_TEMP,
     DEFAULT_LEAD_HOURS,
+    DEFAULT_OFFLINE_GRACE_MINUTES,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     merged_entry_data,
@@ -300,6 +302,9 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
             new_data[CONF_NOTIFY_TRANSITIONS] = bool(
                 user_input.get(CONF_NOTIFY_TRANSITIONS, True)
             )
+            new_data[CONF_OFFLINE_GRACE_MINUTES] = float(
+                user_input[CONF_OFFLINE_GRACE_MINUTES]
+            )
             return self.async_create_entry(title="", data=new_data)
         return self.async_show_form(
             step_id="feed_settings",
@@ -321,6 +326,13 @@ class ChurchHeatingOptionsFlow(config_entries.OptionsFlow):
                             CONF_NOTIFY_TRANSITIONS, True
                         ),
                     ): BooleanSelector(),
+                    vol.Required(
+                        CONF_OFFLINE_GRACE_MINUTES,
+                        default=merged_entry_data(self.config_entry).get(
+                            CONF_OFFLINE_GRACE_MINUTES,
+                            DEFAULT_OFFLINE_GRACE_MINUTES,
+                        ),
+                    ): NumberSelector(NumberSelectorConfig(min=1, max=60, step=1)),
                 }
             ),
         )

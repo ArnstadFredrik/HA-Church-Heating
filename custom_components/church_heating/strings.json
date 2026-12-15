@@ -63,7 +63,8 @@
         "data": {
           "ics_url": "URL til ICS-feed",
           "update_interval": "Oppdateringsintervall (minutter)",
-          "notify_transitions": "Varsle når varmen skrus på/av"
+          "notify_transitions": "Varsle når varmen skrus på/av",
+          "offline_grace_minutes": "Grønnsgrense før varsel om utilgjengelig klima-entitet (minutter)"
         }
       }
     }

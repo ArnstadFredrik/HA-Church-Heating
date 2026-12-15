@@ -63,7 +63,8 @@
         "data": {
           "ics_url": "ICS feed URL",
           "update_interval": "Update interval (minutes)",
-          "notify_transitions": "Notify when heating turns on/off"
+          "notify_transitions": "Notify when heating turns on/off",
+          "offline_grace_minutes": "Grace period before unavailable climate entity alert (minutes)"
         }
       }
     }

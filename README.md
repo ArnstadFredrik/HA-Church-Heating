@@ -65,6 +65,12 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   60 målinger, persistert). Sensorer: **estimert oppvarmingstid** (lineær
   regresjon mot utetemp, ≥3 målinger kreves) og **oppvarmingsdata**
   (antall målinger + siste). Grunnlaget for automatisk lead-tid på sikt.
+- **Grønnsgrense for «utilgjengelig»-varsler**: korte DeviReg-blipp og
+  sakenhetsregistrering under HA-oppstart varsler ikke — varsel sendes
+  først når klima-entiteten har vært utilgjengelig i over N minutter
+  (standard 5, justerbar 1–60 under Feedinnstillinger). Kommer den
+  tilbake innenfor grønnsgrensen, holdes det helt stille. Lengre utfall
+  varsles, og «i drift igjen»-bekreftelse sendes ved gjenoppretting.
 - **Ettervarme (delay off) pr sted**: komfort beholdes et valgbart antall
   minutter etter arrangementslutt (standard 60, justerbar 0–720 i «Legg
   til/Rediger sted»). Flettes automatisk med påfølgende vinduer — ingen

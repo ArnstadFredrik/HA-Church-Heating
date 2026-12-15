@@ -30,9 +30,11 @@ from .const import (
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
     CONF_NOTIFY_TRANSITIONS,
+    CONF_OFFLINE_GRACE_MINUTES,
     CONF_UPDATE_INTERVAL,
     CONF_WEATHER_ENTITY,
     DEFAULT_DELAY_OFF_MINUTES,
+    DEFAULT_OFFLINE_GRACE_MINUTES,
     DEFAULT_UPDATE_INTERVAL,
     EVENT_TRANSITION,
     HEATING_DATA_MAX_POINTS,
@@ -82,7 +84,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             hass, 1, f"church_heating.heating_data.{entry.entry_id}"
         )
         self.heating_data: list[dict[str, Any]] = []
-        self.heating_start: dict[str, dict[str, Any]] = {}
+        self.heating_start: dict[str, Any] = {}
+        # Grønnsgrense for utilgjengelighet: korte devismart-blipp skal
+        # ikke varsle — offline_since settes ved første observerte svikt,
+        # varsel først når grønnsgrensen er overskredet
+        self.offline_since: dict[str, Any] = {}
+        self._offline_timers: dict[str, Any] = {}
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -302,13 +309,13 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
 
         entity_state = self.hass.states.get(entity_id)
         if entity_state is None:
-            self._notify_delivery_issue(
-                mapping, "climate-entiteten finnes ikke i Home Assistant"
+            self._mark_offline(
+                mapping, "climate-entiteten finnes ikke i Home Assistant", dt_util.now()
             )
             return False
         if entity_state.state in ("unavailable", "unknown"):
-            self._notify_delivery_issue(
-                mapping, "climate-entiteten er utilgjengelig"
+            self._mark_offline(
+                mapping, "climate-entiteten er utilgjengelig", dt_util.now()
             )
             return False
 
@@ -316,6 +323,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if last == (mode, temp):
             # Allerede kommandert — men hvis vi nylig varslet en leverings-
             # feil, bekreft at alt er i drift igjen
+            self._clear_offline(entity_id)
             if entity_id in self.notified_delivery:
                 self._notify_delivery_ok(mapping)
             return True
@@ -344,6 +352,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             return False
         self.last_applied[entity_id] = (mode, temp)
         await self._persist_last_applied()
+        self._clear_offline(entity_id)
         # Oppvarmingsdata: avslutt pågående økt ved komfortslutt/senket mål
         # (registreres selv om temp ikke ble nådd), start ny økt ved
         # komfortstart eller hevet mål
@@ -397,17 +406,19 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if mapping is None:
             return
         if new_state.state in ("unavailable", "unknown"):
-            # Entiteten rapporterer ikke lenger — brukeren må få vite det
-            self._notify_delivery_issue(
-                mapping, "climate-entiteten er utilgjengelig"
+            # Entiteten rapporterer ikke lenger — varsle først når
+            # grønnsgrensen er overskredet (korte blipp skal være stille)
+            self._mark_offline(
+                mapping, "climate-entiteten er utilgjengelig", dt_util.now()
             )
             return
 
         old_state = event.data.get("old_state")
         if old_state is not None and old_state.state in ("unavailable", "unknown"):
-            # Entiteten kom tilbake — gjenberegning NÅ slik at «i drift
-            # igjen»-bekreftelsen og evt. manglende kommandoer ikke venter
-            # på neste poll/planlagt skifte
+            # Entiteten kom tilbake — avbryt grace-episode og gjenberegning
+            # NÅ slik at «i drift igjen»-bekreftelsen (kun hvis varsel var
+            # sendt) og evt. manglende kommandoer ikke venter på neste poll
+            self._clear_offline(entity_id)
             self.hass.async_create_task(self.recalculate())
             return
 
@@ -454,6 +465,50 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             mapping, expected_mode, expected_temp, reported_temp, reported_hvac
         )
 
+    def _grace_seconds(self) -> float:
+        return (
+            float(
+                merged_entry_data(self.entry).get(
+                    CONF_OFFLINE_GRACE_MINUTES,
+                    DEFAULT_OFFLINE_GRACE_MINUTES,
+                )
+            )
+            * 60
+        )
+
+    @callback
+    def _make_offline_check(self, entity_id: str):
+        """Sjekk ved grace-utløp: fortsatt utilgjengelig? → varsel via _apply."""
+
+        def _check(_now) -> None:
+            self._offline_timers.pop(entity_id, None)
+            self.hass.async_create_task(self.recalculate())
+
+        return _check
+
+    def _mark_offline(self, mapping: dict[str, Any], detail: str, now) -> None:
+        """Registrer utilgjengelighet og varsle først etter grønnsgrensen."""
+        entity_id = mapping[CONF_CLIMATE_ENTITY]
+        if entity_id not in self.offline_since:
+            self.offline_since[entity_id] = now
+            self._cancel_offline_timer(entity_id)
+            self._offline_timers[entity_id] = async_call_later(
+                self.hass, self._grace_seconds() + 1, self._make_offline_check(entity_id)
+            )
+        elapsed = (now - self.offline_since[entity_id]).total_seconds()
+        if elapsed >= self._grace_seconds():
+            self._notify_delivery_issue(mapping, detail)
+
+    def _cancel_offline_timer(self, entity_id: str) -> None:
+        unsub = self._offline_timers.pop(entity_id, None)
+        if unsub is not None:
+            unsub()
+
+    def _clear_offline(self, entity_id: str) -> None:
+        """Entiteten er tilgjengelig igjen — avbryt grace-timer/episode."""
+        self._cancel_offline_timer(entity_id)
+        self.offline_since.pop(entity_id, None)
+
     def _notify_delivery_issue(self, mapping: dict[str, Any], detail: str) -> None:
         """Varsle om at klima-entiteten ikke kan oppdateres/lese (throttlet)."""
         entity_id = mapping[CONF_CLIMATE_ENTITY]
@@ -465,7 +520,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         msg = (
             f"🚨 {location}: Kirkevarme kan ikke oppdatere klima-entiteten — "
             f"{detail}. Oppfølgingen er MIDLERDIGTIDIG STANSET for stedet og "
-            "prøves igjen automatisk (60 s intervall). Frostvernet er ikke garantert."
+            "prøves igjen automatisk (60 s intervall). Frostvernet er ikke garantert. "
+            f"(Varslet utløses først etter {self._grace_seconds() / 60:.0f} minutter "
+            "sammenhengende utilgjengelighet.)"
         )
         tittel = f"Kirkevarme: leveringsfeil {location}"
         _LOGGER.warning("%s: %s", self.entry.title, msg)
@@ -683,6 +740,8 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         if self._unsub_timer is not None:
             self._unsub_timer()
             self._unsub_timer = None
+        for entity_id in list(self._offline_timers):
+            self._cancel_offline_timer(entity_id)
         if self._unsub_climate_listeners is not None:
             self._unsub_climate_listeners()
             self._unsub_climate_listeners = None

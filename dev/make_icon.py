@@ -1,4 +1,4 @@
-"""Generer ikon for Kirkevarme-integrasjonen (icon.png 256 + icon@2x.png 512).
+"""Generer ikon for Kirkevarme-integrasjonen (brand/icon.png 256 + brand/icon@2x.png 512).
 
 Design: mørk marineblå bakgrunn, hvit kirkesilhuet (tårn + spire + kors,
 skip med saltak), oransje varmebølger som stiger fra taket.
@@ -69,8 +69,8 @@ wave(930, 300, 470, 26, 24, ORANGE_LIGHT)
 # Demp de øverste delene av bølgene mot gradienten er ikke nødvendig — hold rent.
 
 img = img.resize((512, 512), Image.LANCZOS)
-img.save("/opt/data/repos/HA-Church-Heating/custom_components/church_heating/icon@2x.png")
+img.save("/opt/data/repos/HA-Church-Heating/custom_components/church_heating/brand/icon@2x.png")
 
 img256 = img.resize((256, 256), Image.LANCZOS)
-img256.save("/opt/data/repos/HA-Church-Heating/custom_components/church_heating/icon.png")
+img256.save("/opt/data/repos/HA-Church-Heating/custom_components/church_heating/brand/icon.png")
 print("Ikon generert")

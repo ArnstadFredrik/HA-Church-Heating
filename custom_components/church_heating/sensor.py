@@ -94,6 +94,42 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
     def _state(self) -> dict[str, Any] | None:
         return self.coordinator.states.get(self._mid)
 
+    def _outdoor_now(self) -> float | None:
+        """Utetemp fra mappingens vær-entitet (None hvis ikke tilgjengelig)."""
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        if not weather:
+            return None
+        ws = self.hass.states.get(weather)
+        if ws is None:
+            return None
+        try:
+            return float(ws.attributes.get("temperature"))
+        except (TypeError, ValueError):
+            return None
+
+    def _wind_now(self) -> float | None:
+        """Vind fra mappingens vær-entitet (None hvis ikke tilgjengelig)."""
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        if not weather:
+            return None
+        ws = self.hass.states.get(weather)
+        if ws is None:
+            return None
+        try:
+            return float(ws.attributes.get("wind_speed"))
+        except (TypeError, ValueError):
+            return None
+
+    def _current_indoor(self) -> float | None:
+        """Inntemp fra klima-entiteten (None hvis ikke tilgjengelig)."""
+        climate = self.hass.states.get(self._mapping[CONF_CLIMATE_ENTITY])
+        if climate is None:
+            return None
+        try:
+            return float(climate.attributes.get("current_temperature"))
+        except (TypeError, ValueError):
+            return None
+
 
 class ChurchHeatingStatusSensor(_ChurchHeatingBase):
     _suffix = "status"
@@ -197,37 +233,14 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     _attr_native_unit_of_measurement = "min"
 
     def _outdoor_now(self) -> float | None:
-        weather = self._mapping.get(CONF_WEATHER_ENTITY)
-        if not weather:
-            return None
-        ws = self.hass.states.get(weather)
-        if ws is None:
-            return None
-        try:
-            return float(ws.attributes.get("temperature"))
-        except (TypeError, ValueError):
-            return None
+        """Utetemp nå — arvet fra basisklassen."""
+        return super()._outdoor_now()
 
     def _wind_now(self) -> float | None:
-        weather = self._mapping.get(CONF_WEATHER_ENTITY)
-        if not weather:
-            return None
-        ws = self.hass.states.get(weather)
-        if ws is None:
-            return None
-        try:
-            return float(ws.attributes.get("wind_speed"))
-        except (TypeError, ValueError):
-            return None
+        return super()._wind_now()
 
     def _current_indoor(self) -> float | None:
-        climate = self.hass.states.get(self._mapping[CONF_CLIMATE_ENTITY])
-        if climate is None:
-            return None
-        try:
-            return float(climate.attributes.get("current_temperature"))
-        except (TypeError, ValueError):
-            return None
+        return super()._current_indoor()
 
     def _model(self) -> dict[str, Any] | None:
         """Vindu/rate-modellen når grunnlaget finnes."""

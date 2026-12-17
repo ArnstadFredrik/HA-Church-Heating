@@ -320,24 +320,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         auto-lead enn bare snapshotet ved oppvarmingsstart.
         """
         try:
-            from homeassistant.components.recorder import get_instance
-            from homeassistant.components.recorder.history import (
-                state_changes_during_period,
-            )
+            from homeassistant.components.recorder import get_instance  # noqa: F401
 
             start = dt_util.parse_datetime(point["start_ts"])
             if start is None:
                 return
-            states = await get_instance(self.hass).async_add_executor_job(
-                partial(
-                    state_changes_during_period,
-                    self.hass,
-                    start,
-                    dt_util.now(),
-                    [weather_entity],
-                    significant_changes_only=False,
-                )
-            )
+            states = await self._query_states([weather_entity], start, dt_util.now())
             temps = []
             for st in states.get(weather_entity, []):
                 try:
@@ -363,6 +351,35 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             _LOGGER.warning(
                 "%s: kunne ikke hente utetemp-historikk: %s", self.entry.title, err
             )
+
+    async def _query_states(self, entity_ids: list[str], start, end):
+        """Recorder-søk per entitet (state_changes_during_period tar én og én).
+
+        Returnerer {entity_id: [State, …]}. Attributtendringer (f.eks.
+        current_temperature) kommer med siden funksjonen ikke filtrerer
+        på signifikante endringer.
+        """
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.history import (
+                state_changes_during_period,
+            )
+        except ImportError:
+            return {}
+        inst = get_instance(self.hass)
+        out: dict[str, Any] = {}
+        for eid in entity_ids:
+            try:
+                rows = await inst.async_add_executor_job(
+                    partial(state_changes_during_period, self.hass, start, end, eid)
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: recorder-søk feilet for %s: %s", self.entry.title, eid, err
+                )
+                continue
+            out[eid] = rows.get(eid, [])
+        return out
 
     async def _mine_history(self) -> None:
         """Utvinn oppvarmingsøkter fra recorder-historikk (klima + vær).
@@ -392,16 +409,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             weather = mapping.get(CONF_WEATHER_ENTITY)
             entity_ids = [climate] + ([weather] if weather else [])
             try:
-                states = await get_instance(self.hass).async_add_executor_job(
-                    partial(
-                        state_changes_during_period,
-                        self.hass,
-                        start,
-                        now,
-                        entity_ids,
-                        significant_changes_only=False,
-                    )
-                )
+                states = await self._query_states(entity_ids, start, now)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning(
                     "%s: historikk-utvinning feilet for %s: %s",

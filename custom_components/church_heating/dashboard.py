@@ -222,7 +222,7 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
                 _tile(sted, "target_temp", "Måltemperatur"),
                 _tile(sted, "next_event", "Neste arrangement"),
                 _tile(sted, "next_change", "Neste endring"),
-                _tile(sted, "neste_oppvarming", "Estimat neste oppvarming"),
+                _tile(sted, "neste_oppvarming", "Neste oppvarming (prognose)"),
             )
             if card
         ]
@@ -233,7 +233,8 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
         oppvarming = [
             card
             for card in (
-                _tile(sted, "estimate", "Estimert oppvarmingstid"),
+                _tile(sted, "estimate", "Estimert tid (nå)"),
+                _tile(sted, "neste_oppvarming", "Neste oppvarming (prognose)"),
                 _tile(sted, "heating_data", "Oppvarmingsmålinger"),
             )
             if card

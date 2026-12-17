@@ -72,25 +72,25 @@
   "entity": {
     "sensor": {
       "status": {
-        "name": "{location} varme"
+        "name": "varme"
       },
       "next_event": {
-        "name": "{location} neste arrangement"
+        "name": "neste arrangement"
       },
       "target_temp": {
-        "name": "{location} måltemperatur"
+        "name": "måltemperatur"
       },
       "next_change": {
-        "name": "{location} neste endring"
+        "name": "neste endring"
       },
       "estimate": {
-        "name": "{location} estimert oppvarmingstid"
+        "name": "estimert oppvarmingstid"
       },
       "heating_data": {
-        "name": "{location} oppvarmingsdata"
+        "name": "oppvarmingsdata"
       },
       "neste_oppvarming": {
-        "name": "{location} neste oppvarming"
+        "name": "neste oppvarming"
       }
     },
     "calendar": {

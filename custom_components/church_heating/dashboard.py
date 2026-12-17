@@ -31,6 +31,7 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    CONF_WEATHER_ENTITY,
     DOMAIN,
     merged_entry_data,
 )
@@ -105,12 +106,14 @@ def _locations(hass: HomeAssistant) -> list[dict]:
             mid = mapping[CONF_MAPPING_ID]
             sensors = _sensor_entities(hass, entry.entry_id, mid)
             climate = mapping.get(CONF_CLIMATE_ENTITY, "")
+            weather = mapping.get(CONF_WEATHER_ENTITY, "")
             steder.append(
                 {
                     "name": mapping[CONF_LOCATION],
                     "mid": mid,
                     "sensors": sensors,
                     "climate": climate if hass.states.get(climate) else "",
+                    "weather": weather if hass.states.get(weather) else "",
                 }
             )
     steder.sort(key=lambda s: s["name"].casefold())
@@ -220,9 +223,19 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
             for card in (
                 _tile(sted, "status", "Status"),
                 _tile(sted, "target_temp", "Måltemperatur"),
+                (
+                    {
+                        "type": "tile",
+                        "entity": sted["weather"],
+                        "name": "Utetemp",
+                        "state_content": ["temperature"],
+                        "icon": "mdi:thermometer-lines",
+                    }
+                    if sted.get("weather")
+                    else None
+                ),
                 _tile(sted, "next_event", "Neste arrangement"),
                 _tile(sted, "next_change", "Neste endring"),
-                _tile(sted, "neste_oppvarming", "Neste oppvarming (prognose)"),
             )
             if card
         ]

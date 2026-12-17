@@ -72,25 +72,25 @@
   "entity": {
     "sensor": {
       "status": {
-        "name": "{location} heating"
+        "name": "heating"
       },
       "next_event": {
-        "name": "{location} next event"
+        "name": "next event"
       },
       "target_temp": {
-        "name": "{location} target temperature"
+        "name": "target temperature"
       },
       "next_change": {
-        "name": "{location} next change"
+        "name": "next change"
       },
       "estimate": {
-        "name": "{location} estimated heating time"
+        "name": "estimated heating time"
       },
       "heating_data": {
-        "name": "{location} heating data"
+        "name": "heating data"
       },
       "neste_oppvarming": {
-        "name": "{location} next heating"
+        "name": "next heating"
       }
     },
     "calendar": {

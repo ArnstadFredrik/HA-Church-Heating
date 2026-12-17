@@ -9,10 +9,12 @@
   body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #111827; color: #e5e7eb; }
   h1 { font-size: 1.4rem; margin: 0 0 4px; }
   h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  h3 { font-size: 1rem; margin: 18px 0 6px; color: #d1d5db; }
   .sub { color: #9ca3af; font-size: .85rem; margin-bottom: 16px; }
   button { background: #2563eb; color: white; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: .9rem; }
   button.secondary { background: #374151; }
   button.danger { background: #7f1d1d; }
+  button.save { background: #166534; }
   button:hover { filter: brightness(1.15); }
   table { width: 100%; border-collapse: collapse; margin: 8px 0 20px; font-size: .88rem; }
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #374151; vertical-align: top; }
@@ -30,11 +32,23 @@
   .warn { color: #fbbf24; }
   .err { color: #f87171; }
   code { background: #111827; padding: 1px 6px; border-radius: 4px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tabs button { background: #374151; }
+  .tabs button.active { background: #2563eb; }
+  input[type="number"], input[type="text"] { background: #111827; color: #e5e7eb; border: 1px solid #4b5563; border-radius: 6px; padding: 6px 8px; width: 90px; font-size: .88rem; }
+  label { display: inline-flex; align-items: center; gap: 6px; margin: 6px 14px 6px 0; font-size: .88rem; }
+  .msg { font-size: .85rem; margin-left: 10px; }
+  .ev { color: #93c5fd; }
+  .evtime { color: #9ca3af; font-size: .8rem; }
 </style>
 </head>
 <body>
 <h1>🔥 Kirkevarme-admin</h1>
-<div class="sub">Registrerte oppvarmingsøkter, konfigurasjon og tilstand. Slett feilregistreringer — de påvirker estimatmodellen.</div>
+<div class="sub">Registrerte oppvarmingsøkter, konfigurasjon og tilstand.</div>
+<div class="tabs">
+  <button id="tab-reg" class="active" onclick="showTab('reg')">Registreringer</button>
+  <button id="tab-set" onclick="showTab('set')">Innstillinger</button>
+</div>
 <button onclick="load()">↻ Oppdater</button>
 <span id="status" class="sub"></span>
 <div id="app">Laster …</div>
@@ -43,6 +57,7 @@
 // — Auth: panelet sender access-token via postMessage; fetchene bruker
 //   Authorization: Bearer. Ved 401 ber vi om ferskt token og prøver igjen.
 let ACCESS_TOKEN = null;
+let DATA = null;
 
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin) return;
@@ -71,6 +86,13 @@ async function apiFetch(url, options = {}) {
   return res;
 }
 
+function showTab(tab) {
+  document.getElementById("tab-reg").classList.toggle("active", tab === "reg");
+  document.getElementById("tab-set").classList.toggle("active", tab === "set");
+  document.getElementById("view-reg").style.display = tab === "reg" ? "block" : "none";
+  document.getElementById("view-set").style.display = tab === "set" ? "block" : "none";
+}
+
 const fmtTs = s => s ? s.replace("T", " ").slice(0, 16) : "—";
 const num = v => v === null || v === undefined ? "—" : Number(v).toLocaleString("no-NO", {maximumFractionDigits: 1});
 
@@ -82,7 +104,9 @@ async function load() {
     const data = await res.json();
     window._loaded = true;
     statusEl.textContent = new Date().toLocaleString("no-NO");
-    render(data.entries || []);
+    DATA = data.entries || [];
+    renderRegistrations();
+    renderSettings();
   } catch (err) {
     statusEl.innerHTML = `<span class="err">${err.message}</span>`;
   }
@@ -90,22 +114,144 @@ async function load() {
 
 function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span>`; }
 
-function sessionRow(entry, s) {
-  const kilde = s.kilde === "historikk" ? pill("minet", "historikk") : pill("målt");
-  const reached = s.reached === true ? pill("temp nådd", "reached-true")
-    : s.reached === false ? pill("ikke nådd", "reached-false")
-    : pill("—");
-  return `<tr>
-    <td>${fmtTs(s.start_ts)}</td>
-    <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
-    <td>${num(s.duration_min)} min</td>
-    <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
-    <td>${num(s.wind_avg)}</td>
-    <td>${num(s.comfort_temp)}</td>
-    <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
-    <td class="row-actions"><button class="danger" onclick="del('${entry.entry_id}', '${s.start_ts}')">Slett</button></td>
-  </tr>`;
+/* ---------- Registreringer (gruppert pr kirke) ---------- */
+
+function renderRegistrations() {
+  const app = document.getElementById("view-reg");
+  if (!DATA.length) {
+    app.innerHTML = "<div class='card'>Ingen Kirkevarme-oppføringer er aktive.</div>";
+    return;
+  }
+  app.innerHTML = DATA.map(e => {
+    const stateRows = e.states.map(s => {
+      const mode = s.mode === "komfort" ? pill("🔥 " + s.mode, "komfort") : pill("❄️ " + s.mode);
+      return `<tr>
+        <td>${s.location}</td>
+        <td>${mode} ${num(s.target_temp)} °C</td>
+        <td>${s.next_event || "—"}</td>
+        <td>${fmtTs(s.next_change)}</td>
+      </tr>`;
+    }).join("");
+
+    // Grupper økter pr kirke (fallback: uten kalendertilknytning)
+    const groups = {};
+    for (const s of e.sessions) {
+      const g = (s.event && s.event.location) || s.location || "Uten kalendertilknytning";
+      (groups[g] = groups[g] || []).push(s);
+    }
+    const groupNames = Object.keys(groups).sort();
+    const groupHtml = groupNames.map(g => {
+      const rows = groups[g].map(s => {
+        const kilde = s.kilde === "historikk" ? pill("minet", "historikk") : pill("målt");
+        const reached = s.reached === true ? pill("temp nådd", "reached-true")
+          : s.reached === false ? pill("ikke nådd", "reached-false")
+          : pill("—");
+        const ev = s.event
+          ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
+          : "—";
+        return `<tr>
+          <td>${fmtTs(s.start_ts)}</td>
+          <td>${fmtTs(s.end_ts)}</td>
+          <td>${num(s.duration_min)} min</td>
+          <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
+          <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
+          <td>${num(s.wind_avg)}</td>
+          <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
+          <td>${ev}</td>
+          <td class="row-actions"><button class="danger" onclick="del('${e.entry_id}', '${s.start_ts}')">Slett</button></td>
+        </tr>`;
+      }).join("");
+      return `<h3>${g} (${groups[g].length})</h3>
+      <table>
+        <tr><th>Start</th><th>Stopp</th><th>Varighet</th><th>Inntemp</th><th>Utetemp</th><th>Vind</th><th>Kilde/status</th><th>Kalender</th><th></th></tr>
+        ${rows}
+      </table>`;
+    }).join("") || "<p>Ingen registrerte økter ennå.</p>";
+
+    const minedCount = e.sessions.filter(s => s.kilde === "historikk").length;
+
+    return `
+    <div class="card">
+      <h2>${e.title}</h2>
+      <button class="secondary" onclick="recalc('${e.entry_id}')">↻ Tving gjenberegning</button>
+      <h2>Tilstand nå</h2>
+      <table><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr>${stateRows}</table>
+      ${groupHtml}
+      ${minedCount ? `<button class="danger" onclick="delMined('${e.entry_id}')">Slett alle ${minedCount} minedede økter</button>` : ""}
+    </div>`;
+  }).join("");
 }
+
+/* ---------- Innstillinger ---------- */
+
+function renderSettings() {
+  const app = document.getElementById("view-set");
+  if (!DATA.length) {
+    app.innerHTML = "<div class='card'>Ingen oppføringer aktive.</div>";
+    return;
+  }
+  app.innerHTML = DATA.map(e => {
+    const mappingInputs = e.mappings.map(m => `
+      <h3>${m.location}</h3>
+      <table>
+        <tr><th>Innstilling</th><th>Verdi</th></tr>
+        <tr><td>Komforttemperatur (°C)</td><td><input type="number" step="0.5" min="5" max="35" id="f-${m.mid}-comfort" value="${num(m.comfort)}"></td></tr>
+        <tr><td>Øko/frost-temperatur (°C)</td><td><input type="number" step="0.5" min="0" max="20" id="f-${m.mid}-eco" value="${num(m.eco)}"></td></tr>
+        <tr><td>Oppvarming starter (timer før)</td><td><input type="number" step="0.5" min="0.5" max="24" id="f-${m.mid}-lead_hours" value="${num(m.lead_hours)}"></td></tr>
+        <tr><td>Ettervarme (minutter)</td><td><input type="number" step="15" min="0" max="720" id="f-${m.mid}-delay_off_minutes" value="${num(m.delay_off_minutes)}"></td></tr>
+        <tr><td>Climate-entitet</td><td><code>${m.climate}</code></td></tr>
+        <tr><td>Vær-entitet</td><td><code>${m.weather || "—"}</code></td></tr>
+      </table>`).join("");
+
+    return `
+    <div class="card">
+      <h2>${e.title}</h2>
+      <h3>Feedinnstillinger</h3>
+      <label>Oppdateringsintervall (min): <input type="number" step="5" min="5" max="720" id="f-e-${e.entry_id}-update_interval" value="${e.update_interval_min}"></label>
+      <label><input type="checkbox" id="f-e-${e.entry_id}-notify_transitions" ${e.notify_transitions ? "checked" : ""}> Varsle ved på/av</label>
+      <label>Grønnsgrense utilgjengelig (min): <input type="number" step="1" min="1" max="60" id="f-e-${e.entry_id}-offline_grace_minutes" value="${num(e.offline_grace_minutes)}"></label>
+      ${mappingInputs}
+      <button class="save" onclick="save('${e.entry_id}')">💾 Lagre innstillinger</button>
+      <span id="msg-${e.entry_id}" class="msg"></span>
+      <p class="sub">Ved lagring lastes oppføringen på nytt automatisk (tar noen sekunder) — siden oppdateres selv.</p>
+    </div>`;
+  }).join("");
+}
+
+async function save(entryId) {
+  const entry = DATA.find(x => x.entry_id === entryId);
+  if (!entry) return;
+  const body = {entry_id: entryId, mappings: [], notify_transitions: document.getElementById(`f-e-${entryId}-notify_transitions`).checked};
+  body.update_interval = parseInt(document.getElementById(`f-e-${entryId}-update_interval`).value, 10);
+  body.offline_grace_minutes = parseFloat(document.getElementById(`f-e-${entryId}-offline_grace_minutes`).value);
+  for (const m of entry.mappings) {
+    const get = f => document.getElementById(`f-${m.mid}-${f}`).value;
+    body.mappings.push({
+      mid: m.mid,
+      comfort: parseFloat(get("comfort")),
+      eco: parseFloat(get("eco")),
+      lead_hours: parseFloat(get("lead_hours")),
+      delay_off_minutes: parseFloat(get("delay_off_minutes")),
+    });
+  }
+  const msgEl = document.getElementById(`msg-${entryId}`);
+  try {
+    const res = await apiFetch("/api/church_heating/settings", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    const out = await res.json();
+    msgEl.innerHTML = out.ok
+      ? `<span class="ok">✅ Lagret — oppføringen lastes på nytt …</span>`
+      : `<span class="err">${out.error || "Feil ved lagring"}</span>`;
+    if (out.ok) setTimeout(load, 6000);
+  } catch (err) {
+    msgEl.innerHTML = `<span class="err">${err.message}</span>`;
+  }
+}
+
+/* ---------- Slett / gjenberegning ---------- */
 
 async function del(entryId, startTs) {
   if (!confirm("Slett denne registreringen?")) return;
@@ -134,54 +280,6 @@ async function recalc(entryId) {
     body: JSON.stringify({entry_id: entryId}),
   });
   load();
-}
-
-function render(entries) {
-  const app = document.getElementById("app");
-  if (!entries.length) {
-    app.innerHTML = "<div class='card'>Ingen Kirkevarme-oppføringer er aktive.</div>";
-    return;
-  }
-  app.innerHTML = entries.map(e => {
-    const mappingRows = e.mappings.map(m => `<tr>
-      <td>${m.location}</td>
-      <td><code>${m.climate}</code></td>
-      <td>${m.weather ? `<code>${m.weather}</code>` : "—"}</td>
-      <td>${num(m.comfort)} / ${num(m.eco)} °C</td>
-      <td>${num(m.lead_hours)} t</td>
-      <td>${num(m.delay_off_minutes)} min</td>
-    </tr>`).join("");
-
-    const stateRows = e.states.map(s => {
-      const mode = s.mode === "komfort" ? pill("🔥 " + s.mode, "komfort") : pill("❄️ " + s.mode);
-      return `<tr>
-        <td>${s.location}</td>
-        <td>${mode} ${num(s.target_temp)} °C</td>
-        <td>${s.next_event || "—"}</td>
-        <td>${fmtTs(s.next_change)}</td>
-      </tr>`;
-    }).join("");
-
-    const sessionRows = e.sessions.map(s => sessionRow(e, s)).join("") ||
-      "<tr><td colspan='8'>Ingen registrerte økter ennå.</td></tr>";
-    const minedCount = e.sessions.filter(s => s.kilde === "historikk").length;
-
-    return `
-    <div class="card">
-      <h2>${e.title}</h2>
-      <button class="secondary" onclick="recalc('${e.entry_id}')">↻ Tving gjenberegning</button>
-      <h2>Tilstand nå</h2>
-      <table><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr>${stateRows}</table>
-      <h2>Steder og konfigurasjon</h2>
-      <table><tr><th>Sted</th><th>Climate</th><th>Vær</th><th>Komfort/Øko</th><th>Lead</th><th>Ettervarme</th></tr>${mappingRows}</table>
-      <h2>Registrerte oppvarminger (${e.sessions.length})</h2>
-      <table>
-        <tr><th>Start</th><th>Inntemp</th><th>Varighet</th><th>Utetemp</th><th>Vind</th><th>Mål</th><th>Kilde/status</th><th></th></tr>
-        ${sessionRows}
-      </table>
-      ${minedCount ? `<button class="danger" onclick="delMined('${e.entry_id}')">Slett alle ${minedCount} minedede økter</button>` : ""}
-    </div>`;
-  }).join("");
 }
 
 load();

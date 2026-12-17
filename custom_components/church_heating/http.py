@@ -7,10 +7,12 @@ iframe-panel i sidepanelet.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_CLIMATE_ENTITY,
@@ -21,11 +23,15 @@ from .const import (
     CONF_LOCATION,
     CONF_MAPPING_ID,
     CONF_MAPPINGS,
+    CONF_NOTIFY_TRANSITIONS,
+    CONF_OFFLINE_GRACE_MINUTES,
+    CONF_UPDATE_INTERVAL,
     CONF_WEATHER_ENTITY,
     DOMAIN,
     merged_entry_data,
 )
 from .coordinator import ChurchHeatingCoordinator
+from .schedule import location_matches
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,11 +76,6 @@ class ChurchHeatingDataView(HomeAssistantView):
                         ),
                     }
                 )
-            sessions = sorted(
-                obj.heating_data,
-                key=lambda p: p.get("start_ts") or "",
-                reverse=True,
-            )
             states = []
             for m in merged.get(CONF_MAPPINGS, []):
                 st = obj.states.get(m[CONF_MAPPING_ID])
@@ -97,6 +98,43 @@ class ChurchHeatingDataView(HomeAssistantView):
                         ),
                     }
                 )
+            sessions = sorted(
+                obj.heating_data,
+                key=lambda p: p.get("start_ts") or "",
+                reverse=True,
+            )
+            # Berik hver økt: stopptid + kryssreferanse mot kalenderen
+            events = obj.data or []
+            for s in sessions:
+                start = dt_util.parse_datetime(s.get("start_ts"))
+                if start is None:
+                    continue
+                dur = s.get("duration_min") or 0
+                s["end_ts"] = (start + timedelta(minutes=dur)).isoformat()
+                if s.get("event"):
+                    continue
+                for m in merged.get(CONF_MAPPINGS, []):
+                    if s.get("location") and s["location"] != m[CONF_LOCATION]:
+                        continue
+                    lead = timedelta(hours=float(m.get(CONF_LEAD_HOURS, 2.0)))
+                    delay = timedelta(
+                        minutes=float(m.get(CONF_DELAY_OFF_MINUTES, 60.0))
+                    )
+                    for ev in events or []:
+                        if not location_matches(m[CONF_LOCATION], ev.location or ""):
+                            continue
+                        if ev.start - lead - timedelta(minutes=10) <= start <= (
+                            ev.end + delay
+                        ):
+                            s["event"] = {
+                                "summary": ev.summary,
+                                "start": ev.start.isoformat(),
+                                "end": ev.end.isoformat(),
+                                "location": m[CONF_LOCATION],
+                            }
+                            break
+                    if s.get("event"):
+                        break
             entries.append(
                 {
                     "entry_id": entry_id,
@@ -104,12 +142,75 @@ class ChurchHeatingDataView(HomeAssistantView):
                     "update_interval_min": int(
                         merged.get("update_interval", 30)
                     ),
+                    "notify_transitions": bool(
+                        merged.get(CONF_NOTIFY_TRANSITIONS, True)
+                    ),
+                    "offline_grace_minutes": float(
+                        merged.get(CONF_OFFLINE_GRACE_MINUTES, 5.0)
+                    ),
                     "mappings": mappings,
                     "states": states,
                     "sessions": sessions,
                 }
             )
         return web.json_response({"entries": entries})
+
+
+class ChurchHeatingSettingsView(HomeAssistantView):
+    """Lagre innstillinger: pr sted (temperaturer, lead, ettervarme) + feed."""
+
+    url = f"{BASE_URL}/settings"
+    name = "api:church_heating:settings"
+    requires_auth = True
+    methods = ["POST"]
+
+    async def post(self, request: web.Request) -> web.Response:
+        body = await request.json()
+        coordinator = _coordinator(request, body.get("entry_id"))
+        if coordinator is None:
+            return web.json_response({"error": "ukjent entry"}, status=404)
+        entry = coordinator.entry
+        merged = dict(merged_entry_data(entry))
+        try:
+            if "update_interval" in body:
+                merged[CONF_UPDATE_INTERVAL] = int(body["update_interval"])
+            if "notify_transitions" in body:
+                merged[CONF_NOTIFY_TRANSITIONS] = bool(body["notify_transitions"])
+            if "offline_grace_minutes" in body:
+                merged[CONF_OFFLINE_GRACE_MINUTES] = float(
+                    body["offline_grace_minutes"]
+                )
+            updates = {
+                u.get("mid"): u for u in body.get("mappings", []) if u.get("mid")
+            }
+            new_maps = []
+            for m in merged.get(CONF_MAPPINGS, []):
+                u = updates.get(m[CONF_MAPPING_ID])
+                if u:
+                    m = {
+                        **m,
+                        CONF_COMFORT_TEMP: float(
+                            u.get("comfort", m[CONF_COMFORT_TEMP])
+                        ),
+                        CONF_ECO_TEMP: float(u.get("eco", m[CONF_ECO_TEMP])),
+                        CONF_LEAD_HOURS: float(
+                            u.get("lead_hours", m[CONF_LEAD_HOURS])
+                        ),
+                        CONF_DELAY_OFF_MINUTES: float(
+                            u.get(
+                                "delay_off_minutes", m[CONF_DELAY_OFF_MINUTES]
+                            )
+                        ),
+                    }
+                new_maps.append(m)
+            merged[CONF_MAPPINGS] = new_maps
+        except (TypeError, ValueError) as err:
+            return web.json_response({"error": f"ugyldige verdier: {err}"}, status=400)
+        # Alternativer er den autoritative lagringen (options flow skriver dit)
+        hass.config_entries.async_update_entry(entry, options=merged)
+        return web.json_response(
+            {"ok": True, "note": "Oppføringen lastes på nytt automatisk"}
+        )
 
 
 class ChurchHeatingDeletePointView(HomeAssistantView):
@@ -167,6 +268,7 @@ class ChurchHeatingRecalculateView(HomeAssistantView):
 
 def async_register_http_views(hass: HomeAssistant) -> None:
     hass.http.register_view(ChurchHeatingDataView())
+    hass.http.register_view(ChurchHeatingSettingsView())
     hass.http.register_view(ChurchHeatingDeletePointView())
     hass.http.register_view(ChurchHeatingDeleteMinedView())
     hass.http.register_view(ChurchHeatingRecalculateView())

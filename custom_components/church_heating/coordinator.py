@@ -254,6 +254,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "outdoor_temp": self._outdoor_temp(mapping),
             "weather_entity": mapping.get(CONF_WEATHER_ENTITY),
             "comfort_temp": temp,
+            "location": mapping[CONF_LOCATION],
         }
 
     def _finalize_heating_session(
@@ -292,6 +293,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "reached": reached,
             "sluttarsak": reason if not reached else "temp nådd",
             "kilde": "målt",
+            "location": track.get("location"),
         }
         self.heating_data.append(point)
         self.heating_start.pop(entity_id, None)
@@ -461,6 +463,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 s["start_ts"] = s_start.isoformat()
                 s["comfort_temp"] = None
                 s["reached"] = None
+                s["location"] = mapping[CONF_LOCATION]
                 self.heating_data.append(s)
                 eksisterende.append(s_start)
                 mined += 1

@@ -235,7 +235,8 @@ class ChurchHeatingTargetTempSensor(_ChurchHeatingBase):
 class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     _suffix = "estimate"
 
-    _attr_device_class = SensorDeviceClass.DURATION
+    # Bevisst UTEN device_class DURATION: HA konverterer da ikke verdien
+    # tilbake til gammel enhet (min) for entiteter opprettet før 0.10.6
     _attr_native_unit_of_measurement = "h"
 
     def _outdoor_now(self) -> float | None:
@@ -349,7 +350,7 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
 class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
     _suffix = "neste_oppvarming"
 
-    _attr_device_class = SensorDeviceClass.DURATION
+    # Uten device_class DURATION — samme grunn som estimatsensoren
     _attr_native_unit_of_measurement = "h"
 
     @property

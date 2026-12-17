@@ -93,7 +93,10 @@ Integrasjonen bygger sin egen erfargingsbase for hver sted:
 3. **Estimat** (`heating_model.py`, ren og testbar logikk):
    `tid = (måltemp − inntemp) / rate(utetemp, vind)` der rate er
    klimbingshastigheten i **8→20 °C-vinduet** (°C/time), justert lineært
-   mot utetemp (≥3 økter) og med vind-faktor (≥6 økter, klemt ±25 %).
+   mot utetemp (≥3 økter) og med vind-faktor (≥6 økter). Kun økter som
+   dekker **≥60 % av vinduet** teller — del-slices (restarts,
+   konfigurasjonsendringer, varme oppstarter) lagres som data men gir
+   oppblåste rater og holdes utenom estimatet (v0.10.14).
 4. **Platå-deteksjon**: økter der tempen flater ut gir
    **estimert maksimal oppnåelig temperatur** pr sted. Målet i estimatet
    begrenses dit — en kirke som flater ut på 18,5 °C får aldri et

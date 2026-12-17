@@ -130,6 +130,12 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
         except (TypeError, ValueError):
             return None
 
+    def _hours(self, minutes: float | None) -> float | None:
+        """Minutter → timer avrundet til nærmeste halvtime."""
+        if minutes is None:
+            return None
+        return round(minutes / 60 * 2) / 2
+
 
 class ChurchHeatingStatusSensor(_ChurchHeatingBase):
     _suffix = "status"
@@ -230,7 +236,7 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     _suffix = "estimate"
 
     _attr_device_class = SensorDeviceClass.DURATION
-    _attr_native_unit_of_measurement = "min"
+    _attr_native_unit_of_measurement = "h"
 
     def _outdoor_now(self) -> float | None:
         """Utetemp nå — arvet fra basisklassen."""
@@ -252,21 +258,31 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
             wind_now=self._wind_now(),
         )
 
+    def _hours(self, minutes: float | None) -> float | None:
+        """Minutter → timer avrundet til nærmeste halvtime."""
+        if minutes is None:
+            return None
+        return round(minutes / 60 * 2) / 2
+
     @property
     def native_value(self) -> StateType:
         model = self._model()
         if model is not None:
-            return model["minutes"]
+            return self._hours(model["minutes"])
         # Fallback: gammel regresjon (kun selvregistrerte målinger)
-        return estimate_heating_minutes(
-            self.coordinator.heating_data, self._outdoor_now()
+        return self._hours(
+            estimate_heating_minutes(
+                self.coordinator.heating_data, self._outdoor_now()
+            )
         )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.heating_data
         completed = [
-            p for p in data if p.get("duration_min") is not None and p.get("reached", True)
+            p
+            for p in data
+            if p.get("duration_min") is not None and p.get("reached") is not False
         ]
         uten = [p for p in data if p.get("reached") is False]
         mined = [p for p in data if p.get("kilde") == "historikk"]
@@ -282,6 +298,7 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
         }
         if model:
             attrs["rate_per_time"] = model.get("rate")
+            attrs["estimat_minutter"] = model.get("minutes")
             attrs["estimert_maks_temp"] = model.get("maks_temp")
             attrs["modell_grunnlag"] = model.get("grunnlag")
             attrs["konfidens"] = model.get("konfidens")
@@ -308,7 +325,7 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
             [
                 p
                 for p in self.coordinator.heating_data
-                if p.get("duration_min") is not None and p.get("reached", True)
+                if p.get("duration_min") is not None and p.get("reached") is not False
             ]
         )
 
@@ -331,6 +348,9 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
 
 class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
     _suffix = "neste_oppvarming"
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = "h"
 
     @property
     def _next_state(self) -> dict[str, Any] | None:
@@ -356,7 +376,7 @@ class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
             outdoor_now=outdoor,
             wind_now=wind,
         )
-        return model["minutes"] if model else None
+        return self._hours(model["minutes"]) if model else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

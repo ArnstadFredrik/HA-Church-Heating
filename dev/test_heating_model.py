@@ -66,8 +66,13 @@ flat = [(T0 + timedelta(minutes=m), 10.0) for m in range(0, 600, 30)]
 check("flat serie → ingen økter", hm.extract_sessions(flat, []) == [])
 
 # For kort stigning (< rise_min) ignoreres
-liten = [(T0 + timedelta(minutes=30 * i), 10.0 + 0.2 * i) for i in range(10)]
-check("stigning < 3 °C ignoreres", hm.extract_sessions(liten, []) == [])
+liten = [(T0 + timedelta(minutes=30 * i), 10.0 + 0.15 * i) for i in range(10)]
+check("stigning < 2 °C ignoreres", hm.extract_sessions(liten, []) == [])
+
+# Moderne stigning (2-3 °C) — varm etterfølgende oppvarming — fanges
+varm = [(T0 + timedelta(minutes=30 * i), 16.0 + 0.2 * i) for i in range(12)]
+sess_varm = hm.extract_sessions(varm, [])
+check("stigning 2,2 °C fanges (varm etterfølgende økt)", len(sess_varm) == 1 and abs(sess_varm[0]["indoor_start"] - 16.0) < 0.3)
 
 # ---------- estimate_minutes ----------
 print("estimate_minutes:")

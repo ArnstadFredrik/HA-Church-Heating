@@ -38,13 +38,13 @@ def extract_sessions(
     indoor: list[tuple[datetime, float | None]],
     weather: list[tuple[datetime, float | None, float | None]],
     *,
-    rise_min: float = 3.0,
+    rise_min: float = 2.0,
     min_minutes: float = 30.0,
     max_hours: float = 24.0,
     plateau_delta: float = 0.3,
     plateau_minutes: float = 90.0,
 ) -> list[dict[str, Any]]:
-    """Finn oppvarmingsøkter i innetemp-serien.
+    """Finn oppvarmingsøkter i inntemp-serien.
 
     indoor:  [(ts, current_temperature|None), …]
     weather: [(ts, temperature|None, wind_speed|None), …]
@@ -54,6 +54,10 @@ def extract_sessions(
     - fall ≥ 0,5 °C under toppen (oppvarming skrudd av)
     - fall under startpunktet
     - maks øktid (max_hours)
+
+    rise_min er bevisst lav (2 °C): en varm etterfølgende oppvarming (kirken
+    har ikke rukket å kjøle helt ned) stiger langt mindre enn full
+    vinterklimbing og skal likevel fanges.
 
     Returnerer dicts med nøkler som matcher heating_data-formatet:
     indoor_start, indoor_end, duration_min, outdoor_temp, wind_avg,

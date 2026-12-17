@@ -5,7 +5,8 @@ ICS-kalenderfeed (f.eks. ChurchHub/LabOra Planner) — med **læringsmodell for
 oppvarmingstid**, vær- og vindjustering, prognose-estimater for kommende
 arrangementer og et auto-generert dashbord.
 
-> Dokumentasjonen gjelder **v0.10.7**.
+> Dokumentasjonen gjelder **v0.10.10**. Se `AGENTS.md` (for AI-utviklere),
+> `GOAL.md` (prosjektets mål) og `IDEA.md` (idéliste).
 
 ## Slik fungerer det
 
@@ -59,7 +60,7 @@ Sju entiteter per sted, samlet på én enhet («Bakke») under feed-enheten:
 | **`{sted} neste arrangement`** | Navnet på neste hendelse i feeden | start, slutt, kategori, når oppvarmingen starter |
 | **`{sted} måltemperatur`** | Ønsket setpunkt akkurat nå (°C) | — |
 | **`{sted} neste endring`** | Tidspunkt for neste planlagte modusskifte (timestamp) | neste modus, neste hendelse |
-| **`{sted} estimert oppvarmingstid`** | Estimert timer til komfort **hvis vi startet nå** — basert på faktisk inntemp og vær **nå**. Enhet **timer**, avrundet til nærmeste 0,5 h | `rate_per_time` (°C/t), `estimat_minutter` (råverdi), `estimert_maks_temp`, `konfidens` (lav/middels/høy), `modell_grunnlag`, `minet_fra_historikk`, `vind_justert`, `utetemp_justert` |
+| **`{sted} estimert oppvarmingstid`** | Estimert timer til komfort **hvis vi startet nå** — basert på faktisk inntemp og vær **nå**. Enhet **timer**, avrundet til nærmeste 0,5 h (`device_class: duration` — brukere kan selv velge min/t i UI). Oppdatert 0.10.10: HA-ens enhetskonvertering håndteres, gamle entiteter migreres til timer automatisk | `rate_per_time` (°C/t), `estimat_minutter` (råverdi), `estimert_maks_temp`, `konfidens` (lav/middels/høy), `modell_grunnlag`, `minet_fra_historikk`, `vind_justert`, `utetemp_justert` |
 | **`{sted} neste oppvarming`** | Estimert varighet for **neste arrangements** oppvarming, med **værprognose** (temp + vind ved oppstartstidspunktet) som faktor; inntemp antatt = øko-temp. Attributten **`anbefalt_oppstart`** = arrangementsstart − estimat (grunnlaget for auto-lead) | arrangement + start, `varmeplan_start`, `prognose_utetemp/vind_ved_oppstart`, `kilde` (prognose/vær-nå), `konfidens` |
 | **`{sted} oppvarmingsdata`** | Antall registrerte oppvarmingsøkter (både selvregistrerte og minede) | `målinger` (de fem siste med utetemp, inntemp, varighet, `reached`, `kilde`), `uten_temp_nådd`, pågående økt |
 

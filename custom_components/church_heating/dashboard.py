@@ -43,7 +43,7 @@ DASHBOARD_ICON = "mdi:radiator"
 HOME_PATH = "hjem"
 EVENTS_PATH = "arrangementer"
 
-_SENSOR_SUFFIXES = ("status", "next_event", "target_temp", "next_change", "estimate", "heating_data")
+_SENSOR_SUFFIXES = ("status", "next_event", "target_temp", "next_change", "estimate", "heating_data", "neste_oppvarming")
 
 
 def _calendar_entities(hass: HomeAssistant) -> list[str]:
@@ -222,6 +222,7 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
                 _tile(sted, "target_temp", "Måltemperatur"),
                 _tile(sted, "next_event", "Neste arrangement"),
                 _tile(sted, "next_change", "Neste endring"),
+                _tile(sted, "neste_oppvarming", "Estimat neste oppvarming"),
             )
             if card
         ]

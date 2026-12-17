@@ -88,6 +88,9 @@
       },
       "heating_data": {
         "name": "{location} heating data"
+      },
+      "neste_oppvarming": {
+        "name": "{location} next heating"
       }
     },
     "calendar": {

@@ -94,6 +94,13 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   `temperature`-historikk fra HA recorder for øktvinduet, og datapunktet
   berikes med `outdoor_avg`/`outdoor_min`/`outdoor_max`. Estimatoren
   bruker økt-gjennomsnittet (mer representativt enn start-snapshotet).
+- **Værprognose → estimat for kommende oppvarminger (v0.10.2)**:
+  time-for-time-prognose hentes fra vær-entiteten (hver poll), og ny
+  sensor **«{sted} neste oppvarming»** viser estimert varighet for neste
+  arrangements oppvarming med prognose-temp og -vind ved oppstartstid
+  som faktorer (inntemp antatt = øko-temp). Attributter: anbefalt
+  oppstartstidspunkt (arrangementsstart − estimat) — grunnlaget for
+  auto-lead. Uten prognosekilde brukes nåværende vær.
 - Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
 
 ## Sensorer

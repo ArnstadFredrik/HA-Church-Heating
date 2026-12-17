@@ -8,7 +8,7 @@ Fire entiteter per sted:
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -59,6 +59,7 @@ async def async_setup_entry(
                 ChurchHeatingNextChangeSensor(coordinator, entry, mapping),
                 ChurchHeatingEstimateSensor(coordinator, entry, mapping),
                 ChurchHeatingDataSensor(coordinator, entry, mapping),
+                ChurchHeatingNextHeatingSensor(coordinator, entry, mapping),
             ]
         )
     async_add_entities(entities)
@@ -313,6 +314,78 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
     @property
     def icon(self) -> str:
         return "mdi:database-outline"
+
+
+class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
+    _suffix = "neste_oppvarming"
+
+    @property
+    def _next_state(self) -> dict[str, Any] | None:
+        state = self._state()
+        if state and state["mode"] == "øko" and state.get("next_change"):
+            return state
+        return None
+
+    @property
+    def native_value(self) -> StateType:
+        state = self._next_state
+        if not state:
+            return None
+        heating_start = state["next_change"]
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        fc = self.coordinator.forecast_at(weather, heating_start) if weather else None
+        outdoor = fc[0] if fc else self._outdoor_now()
+        wind = fc[1] if fc else self._wind_now()
+        model = model_estimate_minutes(
+            self.coordinator.heating_data,
+            cur_indoor=float(self._mapping.get(CONF_ECO_TEMP, 10.0)),
+            target=float(self._mapping.get(CONF_COMFORT_TEMP, 21.0)),
+            outdoor_now=outdoor,
+            wind_now=wind,
+        )
+        return model["minutes"] if model else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        state = self._next_state
+        if not state:
+            return {}
+        heating_start = state["next_change"]
+        event = state.get("next_event")
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        fc = self.coordinator.forecast_at(weather, heating_start) if weather else None
+        outdoor = fc[0] if fc else self._outdoor_now()
+        wind = fc[1] if fc else self._wind_now()
+        eco = float(self._mapping.get(CONF_ECO_TEMP, 10.0))
+        comfort = float(self._mapping.get(CONF_COMFORT_TEMP, 21.0))
+        model = model_estimate_minutes(
+            self.coordinator.heating_data,
+            cur_indoor=eco,
+            target=comfort,
+            outdoor_now=outdoor,
+            wind_now=wind,
+        )
+        attrs: dict[str, Any] = {
+            "kilde": "prognose" if fc else "vær-nå",
+            "prognose_utetemp_ved_oppstart": outdoor,
+            "prognose_vind_ved_oppstart": wind,
+            "antatt_inntemp_ved_oppstart": eco,
+            "varmeplan_start": _fmt(heating_start),
+        }
+        if event is not None:
+            attrs["arrangement"] = event.summary
+            attrs["arrangement_start"] = _fmt(event.start)
+        if model:
+            attrs["konfidens"] = model.get("konfidens")
+            attrs["estimert_maks_temp"] = model.get("maks_temp")
+            if event is not None:
+                anbefalt = event.start - timedelta(minutes=model["minutes"])
+                attrs["anbefalt_oppstart"] = _fmt(anbefalt)
+        return attrs
+
+    @property
+    def icon(self) -> str:
+        return "mdi:clock-fast"
 
 
 class ChurchHeatingNextChangeSensor(_ChurchHeatingBase):

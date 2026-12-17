@@ -95,6 +95,8 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         self._offline_timers: dict[str, Any] = {}
         # Historikk-utvinning: kjøres ved oppstart og deretter hver 12. time
         self._last_mine = None
+        # Værprognose pr vær-entitet: {"ts": dt, "temp": float, "wind": float|None}
+        self.forecasts: dict[str, list[dict[str, Any]]] = {}
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -165,6 +167,56 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             await self._data_store.async_save({"points": self.heating_data})
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lagre oppvarmingsdata: %s", self.entry.title, err)
+
+    def forecast_at(self, weather_entity: str, when):
+        """Nærmeste prognoserad (temp, vind) for et tidspunkt — eller None."""
+        best, best_dt = None, None
+        for row in self.forecasts.get(weather_entity) or []:
+            if row.get("ts") is None:
+                continue
+            d = abs((row["ts"] - when).total_seconds())
+            if best_dt is None or d < best_dt:
+                best, best_dt = row, d
+        if best is None:
+            return None
+        return best.get("temp"), best.get("wind")
+
+    async def _refresh_forecasts(self) -> None:
+        """Hent time-for-time-prognose fra alle vær-entiteter i bruk."""
+        weather_entities = sorted(
+            {
+                m.get(CONF_WEATHER_ENTITY)
+                for m in self.mappings
+                if m.get(CONF_WEATHER_ENTITY)
+            }
+        )
+        if not weather_entities:
+            return
+        try:
+            resp = await self.hass.services.async_call(
+                "weather",
+                "get_forecasts",
+                {"entity_id": weather_entities, "type": "hourly"},
+                blocking=True,
+                return_response=True,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("%s: værprognose utilgjengelig: %s", self.entry.title, err)
+            return
+        for eid, rows in (resp or {}).items():
+            parsed: list[dict[str, Any]] = []
+            for row in rows or []:
+                try:
+                    ts = dt_util.parse_datetime(row.get("datetime"))
+                    temp = float(row.get("temperature"))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                try:
+                    wind = float(row.get("wind_speed"))
+                except (TypeError, ValueError):
+                    wind = None
+                parsed.append({"ts": ts, "temp": temp, "wind": wind})
+            self.forecasts[eid] = parsed
 
     def _outdoor_temp(self, mapping: dict[str, Any]) -> float | None:
         """Utetemp fra mappingens vær-entitet (None hvis ikke konfigurert/tilgjengelig)."""
@@ -445,6 +497,8 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                     st.attributes.get("current_temperature") if st else None,
                     "maks øktid overskredet",
                 )
+        # Værprognose (time-for-time) til estimering av kommende oppvarminger
+        await self._refresh_forecasts()
         for mapping in self.mappings:
             mid = mapping[CONF_MAPPING_ID]
             state = compute_state(

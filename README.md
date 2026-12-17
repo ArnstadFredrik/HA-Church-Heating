@@ -79,6 +79,17 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   komfortmålet før vinduet slutter (eller 36 t maks øktid), lagres
   målingen med `reached: false` og sluttårsak — og holdes utenom
   estimatregresjonen, som kun bruker målinger der temp ble nådd.
+- **Læringsmodell for oppvarmingstid (v0.10.0)**: integrasjonen utvinner
+  selv oppvarmingsøkter fra **recorder-historikken** til stedets klima-
+  og vær-entiteter (siste 10 dager, hver 12. time) — både varmestyrte og
+  manuelle oppvarminger, i tillegg til egne målinger. Rate-modellen
+  estimér klimbing i **8→20-vinduet** (°C/time), justert lineært mot
+  utetemp (≥3 økter) og med vind-faktor (≥6 økter). Fra platåøkter
+  (temp flater ut) estimeres **maksimal oppnåelig temperatur** pr sted,
+  og målet begrenses dit — kirken som flater ut på 18,5 °C får ikke
+  løfter om 21 °C på 30 min. «Estimert oppvarmingstid»-sensoren viser
+  modellen når ≥3 økter finnes (attributter: rate, estimert maks,
+  grunnlag, kilde-fordeling), ellers den gamle regresjonen.
 - **Utetemp-historikk pr måling**: ved øktslutt hentes vær-entitetens
   `temperature`-historikk fra HA recorder for øktvinduet, og datapunktet
   berikes med `outdoor_avg`/`outdoor_min`/`outdoor_max`. Estimatoren

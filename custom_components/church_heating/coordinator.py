@@ -41,6 +41,8 @@ from .const import (
     MAX_HEATING_SESSION_SECONDS,
     merged_entry_data,
 )
+from .heating_model import estimate_minutes as model_estimate_minutes
+from .heating_model import extract_sessions
 from .ics import Event, parse_events
 from .schedule import compute_state, evaluate_reported, valid_stored_states
 
@@ -90,6 +92,8 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         # varsel først når grønnsgrensen er overskredet
         self.offline_since: dict[str, Any] = {}
         self._offline_timers: dict[str, Any] = {}
+        # Historikk-utvinning: kjøres ved oppstart og deretter hver 12. time
+        self._last_mine = None
         update_interval = timedelta(
             minutes=merged_entry_data(entry).get(
                 CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
@@ -206,10 +210,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "start_ts": track["start_ts"].isoformat(),
             "outdoor_temp": track["outdoor_temp"],
             "indoor_start": track["indoor_start"],
+            "indoor_end": current,
             "comfort_temp": track["comfort_temp"],
             "duration_min": duration_min,
             "reached": reached,
             "sluttarsak": reason if not reached else "temp nådd",
+            "kilde": "målt",
         }
         self.heating_data.append(point)
         self.heating_start.pop(entity_id, None)
@@ -292,6 +298,93 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 "%s: kunne ikke hente utetemp-historikk: %s", self.entry.title, err
             )
 
+    async def _mine_history(self) -> None:
+        """Utvinn oppvarmingsøkter fra recorder-historikk (klima + vær).
+
+        Fanger både varmestyrte og manuelle oppvarminger — alt som gir
+        en inntemp-stigning. Dedupliseres mot selvregistrerte punkter.
+        """
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.history import (
+                state_changes_during_period,
+            )
+        except ImportError:
+            return
+        now = dt_util.now()
+        start = now - timedelta(days=10)
+        eksisterende = []
+        for p in self.heating_data:
+            try:
+                eksisterende.append(dt_util.parse_datetime(p.get("start_ts")))
+            except (TypeError, ValueError):
+                continue
+        eksisterende = [e for e in eksisterende if e is not None]
+        mined = 0
+        for mapping in self.mappings:
+            climate = mapping[CONF_CLIMATE_ENTITY]
+            weather = mapping.get(CONF_WEATHER_ENTITY)
+            entity_ids = [climate] + ([weather] if weather else [])
+            try:
+                states = await get_instance(self.hass).async_add_executor_job(
+                    state_changes_during_period,
+                    self.hass,
+                    start,
+                    now,
+                    entity_ids,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "%s: historikk-utvinning feilet for %s: %s",
+                    self.entry.title,
+                    mapping[CONF_LOCATION],
+                    err,
+                )
+                continue
+            indoor = []
+            for st in states.get(climate, []):
+                try:
+                    t = float(st.attributes.get("current_temperature"))
+                except (TypeError, ValueError):
+                    continue
+                indoor.append((st.last_updated, t))
+            wx = []
+            if weather:
+                for st in states.get(weather, []):
+                    try:
+                        t = float(st.attributes.get("temperature"))
+                    except (TypeError, ValueError):
+                        continue
+                    try:
+                        w = float(st.attributes.get("wind_speed"))
+                    except (TypeError, ValueError):
+                        w = None
+                    wx.append((st.last_updated, t, w))
+            for s in extract_sessions(indoor, wx):
+                s_start = s.pop("_start_dt")
+                s.pop("_end_dt", None)
+                # dedupe: økt allerede registrert (målt eller minet) ±15 min?
+                if any(
+                    abs((e - s_start).total_seconds()) < 900 for e in eksisterende
+                ):
+                    continue
+                s["start_ts"] = s_start.isoformat()
+                s["comfort_temp"] = None
+                s["reached"] = None
+                self.heating_data.append(s)
+                eksisterende.append(s_start)
+                mined += 1
+        if mined:
+            self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
+            await self._persist_heating_data()
+            _LOGGER.info(
+                "%s: minet %d oppvarmingsøkter fra historikk (%d punkter totalt)",
+                self.entry.title,
+                mined,
+                len(self.heating_data),
+            )
+            self.async_update_listeners()
+
     @property
     def mappings(self) -> list[dict[str, Any]]:
         return list(merged_entry_data(self.entry).get(CONF_MAPPINGS, []))
@@ -317,6 +410,13 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         now = dt_util.now()
         next_changes: list[datetime] = []
         had_missing = False
+        # Historikk-utvinning: ved oppstart og deretter hver 12. time
+        if self.data is not None and (
+            self._last_mine is None
+            or (now - self._last_mine).total_seconds() > 12 * 3600
+        ):
+            self._last_mine = now
+            self.hass.async_create_task(self._mine_history())
         # Sikkerhet: økter eldre enn maks øktid avsluttes som «temp ikke nådd»
         for entity_id, track in list(self.heating_start.items()):
             if (now - track["start_ts"]).total_seconds() > MAX_HEATING_SESSION_SECONDS:

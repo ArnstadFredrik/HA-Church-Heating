@@ -33,6 +33,7 @@ from .const import (
     merged_entry_data,
 )
 from .coordinator import ChurchHeatingCoordinator
+from .heating_model import estimate_minutes as model_estimate_minutes
 from .schedule import estimate_heating_minutes
 
 
@@ -206,12 +207,46 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
         except (TypeError, ValueError):
             return None
 
+    def _wind_now(self) -> float | None:
+        weather = self._mapping.get(CONF_WEATHER_ENTITY)
+        if not weather:
+            return None
+        ws = self.hass.states.get(weather)
+        if ws is None:
+            return None
+        try:
+            return float(ws.attributes.get("wind_speed"))
+        except (TypeError, ValueError):
+            return None
+
+    def _current_indoor(self) -> float | None:
+        climate = self.hass.states.get(self._mapping[CONF_CLIMATE_ENTITY])
+        if climate is None:
+            return None
+        try:
+            return float(climate.attributes.get("current_temperature"))
+        except (TypeError, ValueError):
+            return None
+
+    def _model(self) -> dict[str, Any] | None:
+        """Vindu/rate-modellen når grunnlaget finnes."""
+        return model_estimate_minutes(
+            self.coordinator.heating_data,
+            cur_indoor=self._current_indoor(),
+            target=float(self._mapping.get(CONF_COMFORT_TEMP, 21.0)),
+            outdoor_now=self._outdoor_now(),
+            wind_now=self._wind_now(),
+        )
+
     @property
     def native_value(self) -> StateType:
-        est = estimate_heating_minutes(
+        model = self._model()
+        if model is not None:
+            return model["minutes"]
+        # Fallback: gammel regresjon (kun selvregistrerte målinger)
+        return estimate_heating_minutes(
             self.coordinator.heating_data, self._outdoor_now()
         )
-        return est
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -220,12 +255,23 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
             p for p in data if p.get("duration_min") is not None and p.get("reached", True)
         ]
         uten = [p for p in data if p.get("reached") is False]
+        mined = [p for p in data if p.get("kilde") == "historikk"]
+        model = self._model()
         attrs: dict[str, Any] = {
             "antall_målinger": len(completed),
             "uten_temp_nådd": len(uten),
+            "minet_fra_historikk": len(mined),
+            "modell": model["modell"] if model else "regresjon",
             "weather_entity": self._mapping.get(CONF_WEATHER_ENTITY),
             "utetemp_nå": self._outdoor_now(),
+            "inntemp_nå": self._current_indoor(),
         }
+        if model:
+            attrs["rate_per_time"] = model.get("rate")
+            attrs["estimert_maks_temp"] = model.get("maks_temp")
+            attrs["modell_grunnlag"] = model.get("grunnlag")
+            attrs["vind_justert"] = model.get("vind_med")
+            attrs["utetemp_justert"] = model.get("utetemp_justert")
         if completed:
             siste = completed[-1]
             attrs["siste_måling"] = siste

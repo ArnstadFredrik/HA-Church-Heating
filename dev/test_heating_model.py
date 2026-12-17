@@ -1,0 +1,128 @@
+"""Tester for heating_model (ren logikk, HA-fri).
+
+Kjør: python3 dev/test_heating_model.py
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import sys
+from pathlib import Path
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parent.parent / "custom_components" / "church_heating")
+)
+import heating_model as hm  # noqa: E402
+
+FAILURES = []
+
+
+def check(label: str, cond: bool):
+    print(("  OK  " if cond else "  FEIL") + f"  {label}")
+    if not cond:
+        FAILURES.append(label)
+
+
+T0 = datetime(2026, 12, 15, 6, 0)
+
+
+def serie(start: float, slutt: float, timer: float, steg_min: int = 30):
+    """Jevn inntemp-stigning start→slutt over timer."""
+    n = int(timer * 60 / steg_min)
+    return [(T0 + timedelta(minutes=i * steg_min), start + (slutt - start) * i / n) for i in range(n + 1)]
+
+
+def vser(ts_liste, temp, vind=None):
+    return [(ts, temp, vind) for ts in ts_liste]
+
+
+# ---------- extract_sessions ----------
+print("extract_sessions:")
+# Økt 1: 8 → 18.5 på 6 t, deretter platå 2 t (Fredriks vintermønster)
+indoor = serie(8.0, 18.5, 6.0) + [(T0 + timedelta(hours=6 + i / 4), 18.5 - 0.05 * (i % 2)) for i in range(8)]
+wx_ts = [T0 + timedelta(minutes=m) for m in range(0, 8 * 60, 30)]
+weather = vser(wx_ts, -5.0, 3.0)
+sess = hm.extract_sessions(indoor, weather)
+check("fant 1 økt", len(sess) == 1)
+s = sess[0]
+check("indoor_start ≈ 8", abs(s["indoor_start"] - 8.0) < 0.3)
+check("indoor_end ≈ 18.5 (topp, ikke platåmålingene)", abs(s["indoor_end"] - 18.5) < 0.3)
+check("duration ≈ 360 min (avsluttet på toppen)", 330 <= s["duration_min"] <= 380)
+check("plateau=True", s["plateau"] is True)
+check("utetemp-snitt -5", s["outdoor_temp"] == -5.0)
+check("vind-snitt 3", s["wind_avg"] == 3.0)
+check("kilde=historikk", s["kilde"] == "historikk")
+
+# Fall etter topp (ingen platå): oppvarming 8→16 på 3 t, deretter fall
+indoor2 = serie(8.0, 16.0, 3.0, steg_min=15) + [(T0 + timedelta(hours=3 + i / 4), 16.0 - i * 0.5) for i in range(1, 6)]
+sess2 = hm.extract_sessions(indoor2, [])
+check("økt 2 funnet", len(sess2) == 1)
+check("økt 2: topp 16, plateau=False", sess2[0]["indoor_end"] == 16.0 and sess2[0]["plateau"] is False)
+
+# Manuell oppvarming fanges likt (ingen filter på årsak — samme serie)
+check("manuell økt = samme utvinning", sess2[0]["kilde"] == "historikk")
+
+# Ingen økt i flat serie
+flat = [(T0 + timedelta(minutes=m), 10.0) for m in range(0, 600, 30)]
+check("flat serie → ingen økter", hm.extract_sessions(flat, []) == [])
+
+# For kort stigning (< rise_min) ignoreres
+liten = [(T0 + timedelta(minutes=30 * i), 10.0 + 0.2 * i) for i in range(10)]
+check("stigning < 3 °C ignoreres", hm.extract_sessions(liten, []) == [])
+
+# ---------- estimate_minutes ----------
+print("estimate_minutes:")
+# Tre økter: kald ute → treg, mild ute → rask. Rate = (18.5-8)/timer
+økter = [
+    {"indoor_start": 8.0, "indoor_end": 18.5, "duration_min": 360.0, "outdoor_temp": -10.0, "wind_avg": 2.0, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.5, "duration_min": 270.0, "outdoor_temp": 0.0, "wind_avg": 2.0, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.5, "duration_min": 180.0, "outdoor_temp": 10.0, "wind_avg": 2.0, "plateau": True},
+]
+r = hm.estimate_minutes(økter, cur_indoor=8.0, target=21.0, outdoor_now=-10.0, wind_now=2.0)
+check("modell finnes", r is not None)
+check("modell=vindu", r["modell"] == "vindu")
+check("maks_temp ≈ 18.5 (platå-median)", abs(r["maks_temp"] - 18.5) < 0.01)
+# target_eff = min(21, 18.7) = 18.7 → (18.7-8)/rate(-10)
+# rate(-10): regressjon rate vs utetemp: rater = 10.5/6, 10.5/4.5, 10.5/3 = 1.75, 2.333, 3.5
+# lineær gjennom punktene: rate = 3.5 + (u-10)*(2.333-3.5)/10 → ved -10: 3.5 - 1.167*2 ≈ 2.13 (avrundet)
+forventet = (18.7 - 8.0) / r["rate"] * 60
+check("minutes = (18.7-8)/rate*60 (±1 min pga rate-avrunding)", abs(r["minutes"] - forventet) <= 1.0)
+check("utetemp_justert=True", r["utetemp_justert"] is True)
+check("grunnlag=3", r["grunnlag"] == 3)
+
+# Allerede på nivå → 0 min
+r0 = hm.estimate_minutes(økter, cur_indoor=18.8, target=21.0, outdoor_now=0.0, wind_now=2.0)
+check("over platå → 0 min", r0["minutes"] == 0.0)
+
+# Under 3 økter → None
+check("< 3 økter → None", hm.estimate_minutes(økter[:2], cur_indoor=8.0, target=21.0) is None)
+
+# Vind-faktor: rask ved lav vind, treg ved høy vind
+økter_vind = [
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 240.0, "outdoor_temp": 0.0, "wind_avg": 1.0, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 240.0, "outdoor_temp": 0.0, "wind_avg": 1.5, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 240.0, "outdoor_temp": 0.0, "wind_avg": 2.0, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 360.0, "outdoor_temp": 0.0, "wind_avg": 9.0, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 360.0, "outdoor_temp": 0.0, "wind_avg": 9.5, "plateau": True},
+    {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 360.0, "outdoor_temp": 0.0, "wind_avg": 10.0, "plateau": True},
+]
+r_lave = hm.estimate_minutes(økter_vind, cur_indoor=8.0, target=19.0, outdoor_now=0.0, wind_now=1.0)
+r_hoye = hm.estimate_minutes(økter_vind, cur_indoor=8.0, target=19.0, outdoor_now=0.0, wind_now=10.0)
+check("vind_med=True ved vinddata", r_lave["vind_med"] is True and r_hoye["vind_med"] is True)
+check("høy vind → lengre tid", r_hoye["minutes"] > r_lave["minutes"])
+
+# Uten vindnow → ingen vindjustering
+r_uv = hm.estimate_minutes(økter_vind, cur_indoor=8.0, target=19.0, outdoor_now=0.0, wind_now=None)
+check("uten wind_now → vind_med=False", r_uv["vind_med"] is False)
+
+# gammelt format (kun outdoor_temp, ingen indoor_end) gir ikke grunnlag
+gamle = [{"outdoor_temp": 0.0, "duration_min": 300.0, "reached": True}] * 5
+check("punkter uten indoor_end hoppes over", hm.estimate_minutes(gamle, cur_indoor=8.0, target=21.0) is None)
+
+# ---------- oppsummering ----------
+print()
+if FAILURES:
+    print(f"{len(FAILURES)} FEIL:")
+    for f in FAILURES:
+        print(f" - {f}")
+    sys.exit(1)
+print("Alle heating_model-tester bestått.")

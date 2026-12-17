@@ -26,7 +26,7 @@ DEFAULT_LEAD_HOURS = 2.0
 UNIT_TEMP = "°C"
 
 # Maks antall oppvarmingsmålinger som beholdes per entry
-HEATING_DATA_MAX_POINTS = 60
+HEATING_DATA_MAX_POINTS = 200
 
 # Standard ettervarme etter arrangementslutt, pr sted (minutter)
 DEFAULT_DELAY_OFF_MINUTES = 60.0

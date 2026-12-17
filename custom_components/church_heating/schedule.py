@@ -165,7 +165,9 @@ def estimate_heating_minutes(
     """Estimert minutter til komforttemp, basert på innsamlede målinger.
 
     points: dicts med duration_min (float) og valgfri outdoor_temp (float).
-    Målinger der målet ikke ble nådd (reached=False) utelates — varigheten
+    outdoor_avg (økt-gjennomsnitt fra vær-historikk) brukes fremfor
+    outdoor_temp (snapshot ved start) når den finnes.
+    Målinger der målet ikke ble nådd (reached=False) utelater — varigheten
     deres er avkortet og vil underdrive.
     - Færre enn 3 fullførte målinger → None (for lite grunnlag).
     - Med ≥3 målinger med utetemp: lineær regresjon duration = a + b·utetemp,
@@ -183,9 +185,9 @@ def estimate_heating_minutes(
         return None
     durations = [p["duration_min"] for p in completed]
     with_weather = [
-        (p["outdoor_temp"], p["duration_min"])
+        (p.get("outdoor_avg", p.get("outdoor_temp")), p["duration_min"])
         for p in completed
-        if p.get("outdoor_temp") is not None
+        if p.get("outdoor_avg", p.get("outdoor_temp")) is not None
     ]
     est: float
     if outdoor_now is not None and len(with_weather) >= 3:

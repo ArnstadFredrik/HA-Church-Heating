@@ -79,6 +79,10 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
   komfortmålet før vinduet slutter (eller 36 t maks øktid), lagres
   målingen med `reached: false` og sluttårsak — og holdes utenom
   estimatregresjonen, som kun bruker målinger der temp ble nådd.
+- **Utetemp-historikk pr måling**: ved øktslutt hentes vær-entitetens
+  `temperature`-historikk fra HA recorder for øktvinduet, og datapunktet
+  berikes med `outdoor_avg`/`outdoor_min`/`outdoor_max`. Estimatoren
+  bruker økt-gjennomsnittet (mer representativt enn start-snapshotet).
 - Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
 
 ## Sensorer

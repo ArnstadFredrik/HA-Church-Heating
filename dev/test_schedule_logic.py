@@ -326,6 +326,16 @@ check("miks: kun reached-tellende påvirker estimat", schedule.estimate_heating_
      {"outdoor_temp": 20.0, "duration_min": 60.0},
      {"outdoor_temp": -5.0, "duration_min": 800.0, "reached": False}], 5.0
 ) == 105.0)
+check("outdoor_avg foretrekkes fremfor start-snapshot", schedule.estimate_heating_minutes(
+    [{"outdoor_temp": 5.0, "outdoor_avg": 0.0, "duration_min": 120.0},
+     {"outdoor_temp": 5.0, "outdoor_avg": 10.0, "duration_min": 90.0},
+     {"outdoor_temp": 5.0, "outdoor_avg": 20.0, "duration_min": 60.0}], 0.0
+) == 120.0)
+check("miks av avg og snapshot fungerer", schedule.estimate_heating_minutes(
+    [{"outdoor_avg": 0.0, "duration_min": 120.0},
+     {"outdoor_temp": 10.0, "duration_min": 90.0},
+     {"outdoor_avg": 20.0, "duration_min": 60.0}], 0.0
+) == 120.0)
 
 # ---------- delay off (ettervarme) ----------
 print("compute_state med delay_off_minutes:")

@@ -182,6 +182,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "start_ts": dt_util.now(),
             "indoor_start": entity_state.attributes.get("current_temperature"),
             "outdoor_temp": self._outdoor_temp(mapping),
+            "weather_entity": mapping.get(CONF_WEATHER_ENTITY),
             "comfort_temp": temp,
         }
 
@@ -201,20 +202,25 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         """
         reached = current is not None and current >= track["comfort_temp"] - 0.5
         duration_min = round((now - track["start_ts"]).total_seconds() / 60, 1)
-        self.heating_data.append(
-            {
-                "start_ts": track["start_ts"].isoformat(),
-                "outdoor_temp": track["outdoor_temp"],
-                "indoor_start": track["indoor_start"],
-                "comfort_temp": track["comfort_temp"],
-                "duration_min": duration_min,
-                "reached": reached,
-                "sluttarsak": reason if not reached else "temp nådd",
-            }
-        )
+        point: dict[str, Any] = {
+            "start_ts": track["start_ts"].isoformat(),
+            "outdoor_temp": track["outdoor_temp"],
+            "indoor_start": track["indoor_start"],
+            "comfort_temp": track["comfort_temp"],
+            "duration_min": duration_min,
+            "reached": reached,
+            "sluttarsak": reason if not reached else "temp nådd",
+        }
+        self.heating_data.append(point)
         self.heating_start.pop(entity_id, None)
         self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
         self.hass.async_create_task(self._persist_heating_data())
+        # Berik punktet med utetemp-historikk fra recorder (gjennomsnitt,
+        # min og maks gjennom økten) — utover snapshotet ved start
+        if track.get("weather_entity"):
+            self.hass.async_create_task(
+                self._enrich_outdoor_history(track["weather_entity"], point)
+            )
         if reached:
             _LOGGER.debug(
                 "%s: oppvarmingsmåling %s: %.1f min (temp nådd)",
@@ -232,6 +238,58 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 track["comfort_temp"],
                 current if current is not None else -99.0,
                 track["outdoor_temp"] if track["outdoor_temp"] is not None else -99.0,
+            )
+
+    async def _enrich_outdoor_history(
+        self, weather_entity: str, point: dict[str, Any]
+    ) -> None:
+        """Hent utetemp-historikk for økten fra HA recorder.
+
+        Vær-entitetens `temperature`-attributt endrer seg over tid; recorder
+        lagrer hver tilstandsendring. Vi henter målingene i øktvinduet og
+        lagrer gjennomsnitt/min/maks på datapunktet — et bedre grunnlag for
+        auto-lead enn bare snapshotet ved oppvarmingsstart.
+        """
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.history import (
+                state_changes_during_period,
+            )
+
+            start = dt_util.parse_datetime(point["start_ts"])
+            if start is None:
+                return
+            states = await get_instance(self.hass).async_add_executor_job(
+                state_changes_during_period,
+                self.hass,
+                start,
+                dt_util.now(),
+                [weather_entity],
+            )
+            temps = []
+            for st in states.get(weather_entity, []):
+                try:
+                    temps.append(float(st.attributes.get("temperature")))
+                except (TypeError, ValueError):
+                    continue
+            if temps:
+                point["outdoor_avg"] = round(sum(temps) / len(temps), 1)
+                point["outdoor_min"] = min(temps)
+                point["outdoor_max"] = max(temps)
+                await self._persist_heating_data()
+                _LOGGER.debug(
+                    "%s: utetemp-historikk for økt: snitt %.1f (%.1f–%.1f, n=%d)",
+                    self.entry.title,
+                    point["outdoor_avg"],
+                    point["outdoor_min"],
+                    point["outdoor_max"],
+                    len(temps),
+                )
+        except ImportError:
+            _LOGGER.debug("%s: recorder/historikk utilgjengelig", self.entry.title)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "%s: kunne ikke hente utetemp-historikk: %s", self.entry.title, err
             )
 
     @property

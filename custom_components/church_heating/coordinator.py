@@ -159,8 +159,21 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lese oppvarmingsdata: %s", self.entry.title, err)
             return
-        points = (stored or {}).get("points", [])
+        raw = list((stored or {}).get("points", []))
+        # Rydd degenererte punkter lagret før 0.10.1 (0-min «temp nådd»)
+        points = [
+            p
+            for p in raw
+            if not (p.get("reached") is True and (p.get("duration_min") or 0) < 5)
+        ]
         self.heating_data = list(points[-HEATING_DATA_MAX_POINTS:])
+        if len(points) != len(raw):
+            await self._persist_heating_data()
+            _LOGGER.info(
+                "%s: ryddet %d degenererte oppvarmingspunkter",
+                self.entry.title,
+                len(raw) - len(points),
+            )
 
     async def _persist_heating_data(self) -> None:
         try:

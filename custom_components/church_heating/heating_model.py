@@ -156,12 +156,14 @@ def estimate_minutes(
 
     Rate per økt = (indoor_end − max(indoor_start, window_floor)) / timer —
     klimbingsraten i det viktige vinduet. Rate justeres lineært mot utetemp
-    (≥4 observasjoner med variasjon) og med vind-faktor (≥6 observasjoner).
+    (≥3 observasjoner med variasjon) og med vind-faktor (≥6 observasjoner).
     Målet begrenses til estimert maks-temp (median av platåtemperaturer)
     — kirken kommer sjelden høyere enn platået.
 
-    Returnerer None ved for lite grunnlag (<3 brukbare økter), ellers:
-    minutes, modell, rate, maks_temp, grunnlag, vind_med, utetemp_justert.
+    Allerede 2 økter gir et provisorisk estimat (konfidens: lav).
+    Returnerer None ved for lite grunnlag (<2 brukbare økter), ellers:
+    minutes, modell, rate, maks_temp, grunnlag, konfidens, vind_med,
+    utetemp_justert.
     """
     brukbare = []
     for s in sessions or []:
@@ -171,8 +173,15 @@ def estimate_minutes(
         if t_start is None or t_end is None or dur is None or dur < 20:
             continue
         brukbare.append(s)
-    if len(brukbare) < 3:
+    if len(brukbare) < 2:
         return None
+
+    def _konfidens(n: int) -> str:
+        if n < 3:
+            return "lav"
+        if n < 6:
+            return "middels"
+        return "høy"
 
     plateau_ends = [s["indoor_end"] for s in brukbare if s.get("plateau")]
     maks_est = _median(plateau_ends) if len(plateau_ends) >= 2 else None
@@ -187,6 +196,7 @@ def estimate_minutes(
             "rate": None,
             "maks_temp": maks_est,
             "grunnlag": len(brukbare),
+            "konfidens": _konfidens(len(brukbare)),
             "vind_med": False,
             "utetemp_justert": False,
         }
@@ -244,6 +254,7 @@ def estimate_minutes(
         "rate": round(rate_used, 2),
         "maks_temp": maks_est,
         "grunnlag": len(brukbare),
+        "konfidens": _konfidens(len(brukbare)),
         "vind_med": vind_med,
         "utetemp_justert": out_used,
     }

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from functools import partial
 import logging
 from typing import Any
 
@@ -206,6 +207,16 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         """
         reached = current is not None and current >= track["comfort_temp"] - 0.5
         duration_min = round((now - track["start_ts"]).total_seconds() / 60, 1)
+        if reached and duration_min < 5:
+            # Temp var allerede på (eller over) målet da økten startet —
+            # 0-min «måling» uten datapunktverdi, hopp over
+            self.heating_start.pop(entity_id, None)
+            _LOGGER.debug(
+                "%s: økt for %s startet allerede på målet — ingen måling lagres",
+                self.entry.title,
+                entity_id,
+            )
+            return
         point: dict[str, Any] = {
             "start_ts": track["start_ts"].isoformat(),
             "outdoor_temp": track["outdoor_temp"],
@@ -266,11 +277,14 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             if start is None:
                 return
             states = await get_instance(self.hass).async_add_executor_job(
-                state_changes_during_period,
-                self.hass,
-                start,
-                dt_util.now(),
-                [weather_entity],
+                partial(
+                    state_changes_during_period,
+                    self.hass,
+                    start,
+                    dt_util.now(),
+                    [weather_entity],
+                    significant_changes_only=False,
+                )
             )
             temps = []
             for st in states.get(weather_entity, []):
@@ -327,11 +341,14 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             entity_ids = [climate] + ([weather] if weather else [])
             try:
                 states = await get_instance(self.hass).async_add_executor_job(
-                    state_changes_during_period,
-                    self.hass,
-                    start,
-                    now,
-                    entity_ids,
+                    partial(
+                        state_changes_during_period,
+                        self.hass,
+                        start,
+                        now,
+                        entity_ids,
+                        significant_changes_only=False,
+                    )
                 )
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning(

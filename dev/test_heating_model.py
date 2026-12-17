@@ -93,8 +93,16 @@ check("grunnlag=3", r["grunnlag"] == 3)
 r0 = hm.estimate_minutes(økter, cur_indoor=18.8, target=21.0, outdoor_now=0.0, wind_now=2.0)
 check("over platå → 0 min", r0["minutes"] == 0.0)
 
-# Under 3 økter → None
-check("< 3 økter → None", hm.estimate_minutes(økter[:2], cur_indoor=8.0, target=21.0) is None)
+# Under 3 økter → provisorisk estimat (konfidens lav)
+r2 = hm.estimate_minutes(
+    [økter[0], økter[1]], cur_indoor=8.0, target=21.0, outdoor_now=0.0, wind_now=2.0
+)
+check("2 økter → provisorisk estimat (konfidens lav)", r2 is not None and r2["konfidens"] == "lav")
+check("1 økt → None", hm.estimate_minutes(økter[:1], cur_indoor=8.0, target=21.0) is None)
+check("konfidens stiger med grunnlag", hm.estimate_minutes(
+    økter + [dict(økter[0]), dict(økter[1]), dict(økter[2]), dict(økter[0])],
+    cur_indoor=8.0, target=21.0,
+)["konfidens"] == "høy")
 
 # Vind-faktor: rask ved lav vind, treg ved høy vind
 økter_vind = [

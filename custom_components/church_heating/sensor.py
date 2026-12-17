@@ -270,6 +270,7 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
             attrs["rate_per_time"] = model.get("rate")
             attrs["estimert_maks_temp"] = model.get("maks_temp")
             attrs["modell_grunnlag"] = model.get("grunnlag")
+            attrs["konfidens"] = model.get("konfidens")
             attrs["vind_justert"] = model.get("vind_med")
             attrs["utetemp_justert"] = model.get("utetemp_justert")
         if completed:

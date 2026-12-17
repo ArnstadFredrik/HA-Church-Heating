@@ -113,8 +113,10 @@ def _locations(hass: HomeAssistant) -> list[dict]:
                     "name": mapping[CONF_LOCATION],
                     "mid": mid,
                     "sensors": sensors,
-                    "climate": climate if hass.states.get(climate) else "",
-                    "weather": weather if hass.states.get(weather) else "",
+                    # Ikke gate på hass.states — DeviReg registreres sent
+                    # under oppstart, og kortene skal ligge der fra start
+                    "climate": climate,
+                    "weather": weather,
                 }
             )
     steder.sort(key=lambda s: s["name"].casefold())

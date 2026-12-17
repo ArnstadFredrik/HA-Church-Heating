@@ -40,16 +40,52 @@
 <div id="app">Laster …</div>
 
 <script>
+// — Auth: panelet sender access-token via postMessage; fetchene bruker
+//   Authorization: Bearer. Ved 401 ber vi om ferskt token og prøver igjen.
+let ACCESS_TOKEN = null;
+
+window.addEventListener("message", (event) => {
+  if (event.origin !== window.location.origin) return;
+  const msg = event.data;
+  if (msg && msg.type === "church_heating_auth" && msg.access_token) {
+    ACCESS_TOKEN = msg.access_token;
+    if (!window._loaded) load();
+  }
+});
+
+function requestToken() {
+  window.parent.postMessage({ type: "church_heating_token_request" }, window.location.origin);
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = Object.assign(
+    {},
+    options.headers || {},
+    ACCESS_TOKEN ? { Authorization: `Bearer ${ACCESS_TOKEN}` } : {}
+  );
+  const res = await fetch(url, Object.assign({}, options, { headers }));
+  if (res.status === 401) {
+    requestToken();
+    throw new Error("401 — venter på nytt token fra HA-panelet");
+  }
+  return res;
+}
+
 const fmtTs = s => s ? s.replace("T", " ").slice(0, 16) : "—";
 const num = v => v === null || v === undefined ? "—" : Number(v).toLocaleString("no-NO", {maximumFractionDigits: 1});
 
 async function load() {
   const statusEl = document.getElementById("status");
-  statusEl.textContent = "Laster …";
-  const res = await fetch("/api/church_heating/data");
-  const data = await res.json();
-  statusEl.textContent = new Date().toLocaleString("no-NO");
-  render(data.entries);
+  try {
+    statusEl.textContent = "Laster …";
+    const res = await apiFetch("/api/church_heating/data");
+    const data = await res.json();
+    window._loaded = true;
+    statusEl.textContent = new Date().toLocaleString("no-NO");
+    render(data.entries || []);
+  } catch (err) {
+    statusEl.innerHTML = `<span class="err">${err.message}</span>`;
+  }
 }
 
 function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span>`; }
@@ -73,7 +109,7 @@ function sessionRow(entry, s) {
 
 async function del(entryId, startTs) {
   if (!confirm("Slett denne registreringen?")) return;
-  await fetch("/api/church_heating/delete_point", {
+  await apiFetch("/api/church_heating/delete_point", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
@@ -83,7 +119,7 @@ async function del(entryId, startTs) {
 
 async function delMined(entryId) {
   if (!confirm("Slett ALLE minedede økter (fra recorder-historikk) for denne feeden?")) return;
-  await fetch("/api/church_heating/delete_mined", {
+  await apiFetch("/api/church_heating/delete_mined", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({entry_id: entryId}),
@@ -92,7 +128,7 @@ async function delMined(entryId) {
 }
 
 async function recalc(entryId) {
-  await fetch("/api/church_heating/recalculate", {
+  await apiFetch("/api/church_heating/recalculate", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({entry_id: entryId}),

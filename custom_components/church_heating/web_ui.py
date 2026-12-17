@@ -27,11 +27,20 @@ async def async_setup_web_ui(hass: HomeAssistant) -> None:
     )
     frontend.async_register_built_in_panel(
         hass,
-        component_name="iframe",
+        component_name="custom",
         frontend_url_path=PANEL_URL_PATH,
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=False,
-        config={"url": f"/{PANEL_URL_PATH}/www/index.html"},
+        config={
+            "_panel_custom": {
+                "name": "church-heating-admin-panel",
+                "embed_iframe": True,
+                "module_url": f"/{PANEL_URL_PATH}/www/panel.js",
+                "url_path": f"/{PANEL_URL_PATH}/www/index.html",
+                "sidebar_title": PANEL_TITLE,
+                "sidebar_icon": PANEL_ICON,
+            }
+        },
     )
     church_heating_http.async_register_http_views(hass)

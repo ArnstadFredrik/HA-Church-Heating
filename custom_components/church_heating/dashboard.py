@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import unicodedata
+from typing import Any
 
 from homeassistant.components import frontend
 from homeassistant.components.lovelace import _register_panel
@@ -200,21 +201,25 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
         "sections": home_sections,
     }
 
-    # --- Én visning per sted ---
+    # --- Én visning per sted (mal: Fredriks Bakke-dashboard) ---
     sted_views: list[dict] = []
     for sted in steder:
         sections: list[dict] = []
         if sted["climate"]:
             sections.append(
                 _grid(
-                    {"type": "heading", "heading": "Temperatur"},
-                    {"type": "thermostat", "entity": sted["climate"]},
+                    {
+                        "type": "heading",
+                        "heading": "Temperatur",
+                        "heading_style": "title",
+                    },
                     {
                         "type": "tile",
                         "entity": sted["climate"],
-                        "name": "Aktuell temp",
-                        "state_content": ["current_temperature"],
-                        "icon": "mdi:thermometer",
+                        "vertical": False,
+                        "grid_options": {"columns": "full", "rows": "auto"},
+                        "features": [{"type": "target-temperature"}],
+                        "features_position": "bottom",
                     },
                 )
             )
@@ -223,26 +228,24 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
             for card in (
                 _tile(sted, "status", "Status"),
                 _tile(sted, "target_temp", "Måltemperatur"),
-                (
-                    {
-                        "type": "tile",
-                        "entity": sted["weather"],
-                        "name": "Utetemp",
-                        "state_content": ["temperature"],
-                        "icon": "mdi:thermometer-lines",
-                    }
-                    if sted.get("weather")
-                    else None
-                ),
                 _tile(sted, "next_event", "Neste arrangement"),
                 _tile(sted, "next_change", "Neste endring"),
             )
             if card
         ]
         if status_cards:
-            sections.append(
-                _grid({"type": "heading", "heading": "Status"}, *status_cards)
-            )
+            heading: dict[str, Any] = {"type": "heading", "heading": "Status"}
+            if sted.get("weather"):
+                heading["badges"] = [
+                    {
+                        "type": "entity",
+                        "show_state": True,
+                        "show_icon": True,
+                        "entity": sted["weather"],
+                        "state_content": ["name", "temperature", "wind_speed", "state"],
+                    }
+                ]
+            sections.append(_grid(heading, *status_cards))
         oppvarming = [
             card
             for card in (
@@ -256,19 +259,29 @@ def _build_views(hass: HomeAssistant) -> list[dict]:
             sections.append(
                 _grid({"type": "heading", "heading": "Oppvarmingstid"}, *oppvarming)
             )
-        history_entities = [
-            eid for eid in (sted["climate"], sted["sensors"].get("status", "")) if eid
-        ]
-        if history_entities:
+        historikk_cards = []
+        if sted["sensors"].get("status"):
+            historikk_cards.append(
+                {
+                    "type": "history-graph",
+                    "entities": [sted["sensors"]["status"]],
+                    "hours_to_show": 24,
+                }
+            )
+        if sted["climate"]:
+            historikk_cards.append(
+                {
+                    "type": "history-graph",
+                    "entities": [{"entity": sted["climate"]}],
+                    "hours_to_show": 48,
+                    "show_names": True,
+                    "logarithmic_scale": False,
+                    "expand_legend": False,
+                }
+            )
+        if historikk_cards:
             sections.append(
-                _grid(
-                    {"type": "heading", "heading": "Historikk (24 t)"},
-                    {
-                        "type": "history-graph",
-                        "entities": history_entities,
-                        "hours_to_show": 24,
-                    },
-                )
+                _grid({"type": "heading", "heading": "Historikk (24 t)"}, *historikk_cards)
             )
         sted_views.append(
             {

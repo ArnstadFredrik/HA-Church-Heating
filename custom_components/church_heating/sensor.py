@@ -14,6 +14,7 @@ from typing import Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -136,6 +137,18 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
             return None
         return round(minutes / 60 * 2) / 2
 
+    async def async_added_to_hass(self) -> None:
+        """Sikre at HA foreslår timer for estimatene (gamle entiteter pinnet min)."""
+        await super().async_added_to_hass()
+        if self._attr_native_unit_of_measurement != "h":
+            return
+        registry = er.async_get(self.hass)
+        registry.async_update_entity_options(
+            self.entity_id,
+            "sensor.private",
+            {"suggested_unit_of_measurement": "h"},
+        )
+
 
 class ChurchHeatingStatusSensor(_ChurchHeatingBase):
     _suffix = "status"
@@ -235,9 +248,11 @@ class ChurchHeatingTargetTempSensor(_ChurchHeatingBase):
 class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     _suffix = "estimate"
 
-    # Bevisst UTEN device_class DURATION: HA konverterer da ikke verdien
-    # tilbake til gammel enhet (min) for entiteter opprettet før 0.10.6
+    _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = "h"
+    # Foreslå timer til HA (registeret pinnet tidligere «min» på gamle
+    # entiteter); brukerens eget enhetsvalg har alltid forrang
+    _attr_suggested_unit_of_measurement = "h"
 
     def _outdoor_now(self) -> float | None:
         """Utetemp nå — arvet fra basisklassen."""
@@ -350,8 +365,9 @@ class ChurchHeatingDataSensor(_ChurchHeatingBase):
 class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
     _suffix = "neste_oppvarming"
 
-    # Uten device_class DURATION — samme grunn som estimatsensoren
+    _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = "h"
+    _attr_suggested_unit_of_measurement = "h"
 
     @property
     def _next_state(self) -> dict[str, Any] | None:

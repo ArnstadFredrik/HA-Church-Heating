@@ -475,6 +475,28 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             )
             self.async_update_listeners()
 
+    async def async_delete_heating_point(self, start_ts: str) -> bool:
+        """Slett ett registrert oppvarmingspunkt (web-UI)."""
+        for i, p in enumerate(self.heating_data):
+            if p.get("start_ts") == start_ts:
+                del self.heating_data[i]
+                await self._persist_heating_data()
+                self.async_update_listeners()
+                return True
+        return False
+
+    async def async_delete_mined_points(self) -> int:
+        """Slett alle minedede økter (historikk) for denne entryen."""
+        before = len(self.heating_data)
+        self.heating_data = [
+            p for p in self.heating_data if p.get("kilde") != "historikk"
+        ]
+        removed = before - len(self.heating_data)
+        if removed:
+            await self._persist_heating_data()
+            self.async_update_listeners()
+        return removed
+
     @property
     def mappings(self) -> list[dict[str, Any]]:
         return list(merged_entry_data(self.entry).get(CONF_MAPPINGS, []))

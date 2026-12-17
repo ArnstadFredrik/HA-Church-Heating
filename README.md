@@ -3,10 +3,29 @@
 Custom Home Assistant-integrasjon som styrer varmen i kirkebygg ut fra en
 ICS-kalenderfeed (f.eks. ChurchHub/LabOra Planner) — med **læringsmodell for
 oppvarmingstid**, vær- og vindjustering, prognose-estimater for kommende
-arrangementer og et auto-generert dashbord.
+arrangementer, et auto-generert dashbord og et **web-administrasjonsgrensesnitt**
+i sidepanelet.
 
-> Dokumentasjonen gjelder **v0.10.10**. Se `AGENTS.md` (for AI-utviklere),
+> Dokumentasjonen gjelder **v0.11.0**. Se `AGENTS.md` (for AI-utviklere),
 > `GOAL.md` (prosjektets mål) og `IDEA.md` (idéliste).
+
+## Web-administrasjon («Kirkevarme-admin»)
+
+Integrasjonen registrerer et **panel i sidepanelet** («Kirkevarme-admin»,
+radiator-ikon) med et webgrensesnitt for å gjennomgå og administrere
+integrasjonen:
+
+- **Tilstand nå** pr sted: modus, setpunkt, neste arrangement og neste endring
+- **Steder og konfigurasjon**: climate/vær-entiteter, komfort/øko, lead, ettervarme
+- **Alle registrerte oppvarminger**: starttid, inntemp start→slutt, varighet,
+  utetemp (inkl. snitt), vind, komfortmål, kilde (målt/minet), `reached` og
+  sluttårsak — med **slett-knapp** per registrering (f.eks. feilregistreringer
+  fra restarts eller konfigurasjonsendringer)
+- **Slett alle minedede økter** pr feed, **tving gjenberegning**
+
+Web-UI-en kjører i HA-prosessen (aiohttp-views på `/api/church_heating/` +
+statiske filer på `/church_heating/www/`) og krever innlogging i HA. Samme
+tekniske mønster som `samsung-frametv-artchanger`.
 
 ## Slik fungerer det
 

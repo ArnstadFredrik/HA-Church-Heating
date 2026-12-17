@@ -16,7 +16,7 @@ import sys
 REPO = Path(__file__).resolve().parent.parent
 COMPONENT_DIR = REPO / "custom_components" / "church_heating"
 
-BUILTINS = set(dir(builtins))
+BUILTINS = set(dir(builtins)) | {"__file__", "__name__", "__doc__"}
 FAILURES = []
 
 for path in sorted(COMPONENT_DIR.glob("*.py")):

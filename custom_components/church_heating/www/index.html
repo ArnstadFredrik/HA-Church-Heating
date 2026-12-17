@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kirkevarme-admin</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #111827; color: #e5e7eb; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  .sub { color: #9ca3af; font-size: .85rem; margin-bottom: 16px; }
+  button { background: #2563eb; color: white; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: .9rem; }
+  button.secondary { background: #374151; }
+  button.danger { background: #7f1d1d; }
+  button:hover { filter: brightness(1.15); }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 20px; font-size: .88rem; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #374151; vertical-align: top; }
+  th { color: #9ca3af; font-weight: 500; }
+  tr:hover td { background: #1f2937; }
+  .card { background: #1f2937; border-radius: 10px; padding: 16px; margin-bottom: 20px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: .78rem; margin: 1px 2px; background: #374151; }
+  .pill.komfort { background: #b45309; }
+  .pill.historikk { background: #1e40af; }
+  .pill.reached-true { background: #166534; }
+  .pill.reached-false { background: #7f1d1d; }
+  .pill.bad { background: #7f1d1d; }
+  .row-actions { white-space: nowrap; }
+  .ok { color: #34d399; }
+  .warn { color: #fbbf24; }
+  .err { color: #f87171; }
+  code { background: #111827; padding: 1px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>🔥 Kirkevarme-admin</h1>
+<div class="sub">Registrerte oppvarmingsøkter, konfigurasjon og tilstand. Slett feilregistreringer — de påvirker estimatmodellen.</div>
+<button onclick="load()">↻ Oppdater</button>
+<span id="status" class="sub"></span>
+<div id="app">Laster …</div>
+
+<script>
+const fmtTs = s => s ? s.replace("T", " ").slice(0, 16) : "—";
+const num = v => v === null || v === undefined ? "—" : Number(v).toLocaleString("no-NO", {maximumFractionDigits: 1});
+
+async function load() {
+  const statusEl = document.getElementById("status");
+  statusEl.textContent = "Laster …";
+  const res = await fetch("/api/church_heating/data");
+  const data = await res.json();
+  statusEl.textContent = new Date().toLocaleString("no-NO");
+  render(data.entries);
+}
+
+function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span>`; }
+
+function sessionRow(entry, s) {
+  const kilde = s.kilde === "historikk" ? pill("minet", "historikk") : pill("målt");
+  const reached = s.reached === true ? pill("temp nådd", "reached-true")
+    : s.reached === false ? pill("ikke nådd", "reached-false")
+    : pill("—");
+  return `<tr>
+    <td>${fmtTs(s.start_ts)}</td>
+    <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
+    <td>${num(s.duration_min)} min</td>
+    <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
+    <td>${num(s.wind_avg)}</td>
+    <td>${num(s.comfort_temp)}</td>
+    <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
+    <td class="row-actions"><button class="danger" onclick="del('${entry.entry_id}', '${s.start_ts}')">Slett</button></td>
+  </tr>`;
+}
+
+async function del(entryId, startTs) {
+  if (!confirm("Slett denne registreringen?")) return;
+  await fetch("/api/church_heating/delete_point", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
+  });
+  load();
+}
+
+async function delMined(entryId) {
+  if (!confirm("Slett ALLE minedede økter (fra recorder-historikk) for denne feeden?")) return;
+  await fetch("/api/church_heating/delete_mined", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({entry_id: entryId}),
+  });
+  load();
+}
+
+async function recalc(entryId) {
+  await fetch("/api/church_heating/recalculate", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({entry_id: entryId}),
+  });
+  load();
+}
+
+function render(entries) {
+  const app = document.getElementById("app");
+  if (!entries.length) {
+    app.innerHTML = "<div class='card'>Ingen Kirkevarme-oppføringer er aktive.</div>";
+    return;
+  }
+  app.innerHTML = entries.map(e => {
+    const mappingRows = e.mappings.map(m => `<tr>
+      <td>${m.location}</td>
+      <td><code>${m.climate}</code></td>
+      <td>${m.weather ? `<code>${m.weather}</code>` : "—"}</td>
+      <td>${num(m.comfort)} / ${num(m.eco)} °C</td>
+      <td>${num(m.lead_hours)} t</td>
+      <td>${num(m.delay_off_minutes)} min</td>
+    </tr>`).join("");
+
+    const stateRows = e.states.map(s => {
+      const mode = s.mode === "komfort" ? pill("🔥 " + s.mode, "komfort") : pill("❄️ " + s.mode);
+      return `<tr>
+        <td>${s.location}</td>
+        <td>${mode} ${num(s.target_temp)} °C</td>
+        <td>${s.next_event || "—"}</td>
+        <td>${fmtTs(s.next_change)}</td>
+      </tr>`;
+    }).join("");
+
+    const sessionRows = e.sessions.map(s => sessionRow(e, s)).join("") ||
+      "<tr><td colspan='8'>Ingen registrerte økter ennå.</td></tr>";
+    const minedCount = e.sessions.filter(s => s.kilde === "historikk").length;
+
+    return `
+    <div class="card">
+      <h2>${e.title}</h2>
+      <button class="secondary" onclick="recalc('${e.entry_id}')">↻ Tving gjenberegning</button>
+      <h2>Tilstand nå</h2>
+      <table><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr>${stateRows}</table>
+      <h2>Steder og konfigurasjon</h2>
+      <table><tr><th>Sted</th><th>Climate</th><th>Vær</th><th>Komfort/Øko</th><th>Lead</th><th>Ettervarme</th></tr>${mappingRows}</table>
+      <h2>Registrerte oppvarminger (${e.sessions.length})</h2>
+      <table>
+        <tr><th>Start</th><th>Inntemp</th><th>Varighet</th><th>Utetemp</th><th>Vind</th><th>Mål</th><th>Kilde/status</th><th></th></tr>
+        ${sessionRows}
+      </table>
+      ${minedCount ? `<button class="danger" onclick="delMined('${e.entry_id}')">Slett alle ${minedCount} minedede økter</button>` : ""}
+    </div>`;
+  }).join("");
+}
+
+load();
+</script>
+</body>
+</html>

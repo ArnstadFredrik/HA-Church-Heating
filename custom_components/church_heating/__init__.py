@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
@@ -36,6 +37,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault("church_heating", {})[entry.entry_id] = coordinator
 
+    # Web-UI + panel + HTTP-API registreres én gang (med første entry)
+    if "web_ui_registered" not in hass.data["church_heating"]:
+        from .web_ui import async_setup_web_ui
+
+        await async_setup_web_ui(hass)
+        hass.data["church_heating"]["web_ui_registered"] = True
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
@@ -58,4 +66,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.entry_id
     )
     await coordinator.async_shutdown()
+    # Siste entry? Fjern panel (web-UI uten coordinator er tomt).
+    coordinators = [
+        v for v in hass.data["church_heating"].values()
+        if isinstance(v, ChurchHeatingCoordinator)
+    ]
+    if not coordinators and hass.data["church_heating"].get("web_ui_registered"):
+        frontend.async_remove_panel(hass, "church_heating", warn_if_unknown=False)
+        hass.data["church_heating"].pop("web_ui_registered", None)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

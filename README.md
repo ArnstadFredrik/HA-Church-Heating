@@ -1,18 +1,31 @@
 # Kirkevarme (church_heating)
 
 Custom Home Assistant-integrasjon som styrer varmen i kirkebygg ut fra en
-ICS-kalenderfeed (f.eks. ChurchHub/LabOra Planner).
+ICS-kalenderfeed (f.eks. ChurchHub/LabOra Planner) — med **læringsmodell for
+oppvarmingstid**, vær- og vindjustering, prognose-estimater for kommende
+arrangementer og et auto-generert dashbord.
+
+> Dokumentasjonen gjelder **v0.10.7**.
+
+## Slik fungerer det
 
 Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
-(f.eks. DeviReg Smart), slik at:
+(f.eks. DeviReg Smart):
 
 - **Varmen skrus opp til komforttemperatur** `lead_hours` timer før
   arrangementet starter (default 2 t).
 - **Varmen skrus ned til øko/frost-temperatur** når arrangementet er ferdig
-  (default 10 °C — DeviReg holder frostvernet).
+  (default 10 °C — DeviReg holder frostvernet), pluss valgfri **ettervarme**
+  (se under).
 - **Alle hendelser på mappede steder** styrer varmen — gudstjenester,
-  konserter, begravelser, trosopplæring osv. Hendelser uten sted (møter,
-  tjenesteuke, beredskap) ignoreres.
+  konserter, begravelser osv. Hendelser uten sted (møter, tjenesteuke,
+  beredskap) ignoreres. Avlyste (`STATUS:CANCELLED`) og null-lengde-
+  hendelser hoppes over.
+- Flere overlappende/tette arrangementer flettes til **ett uavbrutt
+  komfortvindu** — varmen skrus aldri av og på i mellomrommet.
+- Koordinatoren planlegger en **timer på nøyaktig neste modusskifte**, så
+  oppvarmingen starter presist uansett poll-intervall.
+- Setpunkt sendes bare når ønsket (modus, temp) avviker fra siste kommando.
 
 ## Installasjon (HACS)
 
@@ -21,135 +34,118 @@ Hendelser i feeden med et sted i `LOCATION`-feltet mappes til climate-entiteter
 3. Legg til integrasjonen (Innstillinger → Enheter og tjenester → Legg til)
    og lim inn ICS-URL-en.
 4. Åpne **Konfigurer** på entryet → *Legg til sted* for hvert bygg:
-   - **Sted**: tekst fra LOCATION-feltet i feeden (case-insensitiv delstreng,
-     f.eks. `Bakke` matcher «Bakke kirke»).
-   - **Climate-entitet**: DeviReg-termostaten for bygget.
-   - **Komforttemperatur**: ønsket temp under arrangement (default 21 °C).
-   - **Øko-temperatur**: temp utenfor arrangement (default 10 °C).
-   - **Oppvarming starter**: timer før arrangement (default 2 t).
 
-## Hvordan det fungerer
+| Felt | Beskrivelse | Standard |
+|---|---|---|
+| **Sted** | Tekst fra LOCATION-feltet (case-insensitiv delstreng — `Bakke` matcher «Bakke kirke») | — |
+| **Climate-entitet** | DeviReg-termostaten for bygget | — |
+| **Vær-entitet** | (valgfritt) vær for stedet — kreves for oppvarmingslæring og prognose-estimater | — |
+| **Komforttemperatur** | Ønsket temp under arrangement | 21 °C |
+| **Øko/frost-temperatur** | Temp utenfor arrangement | 10 °C |
+| **Oppvarming starter** | Timer før arrangement | 2 t |
+| **Ettervarme** | Minutter komforten holdes etter arrangementslutt | 60 min (0–720) |
 
-- Én config entry per feed. Feeden hentes med valgt intervall (default 30 min).
-- Koordinatoren beregner komfort/øko-vindu per sted og **planlegger en timer
-  på nøyaktig neste modusskifte**, så oppvarmingen starter presist uansett
-  poll-intervall.
-- Setpunkt sendes bare når ønsket (modus, temp) avviker fra siste kommando —
-  DeviReg rapporterer romtemperatur, ikke setpunkt, så ingen state-sjekk.
-- **Eksterne endringer oppdages**: state-listener på hver climate-entitet
-  sammenligner rapportert setpunkt/hvac med siste kommando. Egen kommando
-  åpner et 15 min pending-apply-vindu (ekko/overføring ignoreres);
-  avvik utenfor vinduet varsles i UI + companion apps + fyrer
-  `church_heating_manual_change`. Manuell endring **respekteres** —
-  normal plan gjenopptas ved neste modusskifte.
-- **Leveringsvarsling**: hvis climate-entiteten er utilgjengelig, mangler
-  eller en kommando feiler (f.eks. DeviReg frakoblet), varsles brukeren i
-  UI + companion apps + `church_heating_delivery_issue` — én gang per
-  feil-episode, med «i drift igjen»-bekreftelse når det ordner seg.
-  Retry skjer automatisk hvert 60. sekund inntil leveringen lykkes.
-- **Ingen varsel ved restart uten endring**: sist kommanderte tilstand
-  persisteres til disk og gjenopprettes ved oppstart. Er ønsket tilstand
-  lik den gemte (og nyere enn 24 t), sendes ingen modusskifte-varsel.
-  Varer HA nede lenger enn 24 t — eller tilstanden har faktisk endret
-  seg — varsles det som normalt.
-- Flere overlappende hendelser på samme sted: varm til den **sist** slutter.
-- **Tette arrangementer**: vinduer som møtes/overlapper (f.eks. arrangement
-  onsdag 12–16 og torsdag 12–16 med 24 t lead) flettes til ett uavbrutt
-  komfortvindu — varmen skrus aldri av i mellomrommet og på igjen, den
-  løper fra første vindu åpner til den siste hendelsen slutter. Regresjonstester
-  for scenarioet ligger i `dev/test_schedule_logic.py`.
-- Null-lengde-hendelser og avlyste hendelser (`STATUS:CANCELLED`) ignoreres.
-- **Auto-lead-forberedelser**: valgfri vær-entitet pr sted (f.eks.
-  `weather.bakke_kirke`). Ved hver komfortstart måles utetemp + innetemp;
-  når innetempen når komfortmålet registreres oppvarmingstiden (rullerende
-  60 målinger, persistert). Sensorer: **estimert oppvarmingstid** (lineær
-  regresjon mot utetemp, ≥3 målinger kreves) og **oppvarmingsdata**
-  (antall målinger + siste). Grunnlaget for automatisk lead-tid på sikt.
-- **Grønnsgrense for «utilgjengelig»-varsler**: korte DeviReg-blipp og
-  sakenhetsregistrering under HA-oppstart varsler ikke — varsel sendes
-  først når klima-entiteten har vært utilgjengelig i over N minutter
-  (standard 5, justerbar 1–60 under Feedinnstillinger). Kommer den
-  tilbake innenfor grønnsgrensen, holdes det helt stille. Lengre utfall
-  varsles, og «i drift igjen»-bekreftelse sendes ved gjenoppretting.
-- **Ettervarme (delay off) pr sted**: komfort beholdes et valgbart antall
-  minutter etter arrangementslutt (standard 60, justerbar 0–720 i «Legg
-  til/Rediger sted»). Flettes automatisk med påfølgende vinduer — ingen
-  øko-bru mellom ettervarme og neste arrangements lead-vindu.
-- **Økter uten temp nådd registreres også**: hvis innetempen ikke når
-  komfortmålet før vinduet slutter (eller 36 t maks øktid), lagres
-  målingen med `reached: false` og sluttårsak — og holdes utenom
-  estimatregresjonen, som kun bruker målinger der temp ble nådd.
-- **Læringsmodell for oppvarmingstid (v0.10.0)**: integrasjonen utvinner
-  selv oppvarmingsøkter fra **recorder-historikken** til stedets klima-
-  og vær-entiteter (siste 10 dager, hver 12. time) — både varmestyrte og
-  manuelle oppvarminger, i tillegg til egne målinger. Rate-modellen
-  estimér klimbing i **8→20-vinduet** (°C/time), justert lineært mot
-  utetemp (≥3 økter) og med vind-faktor (≥6 økter). Fra platåøkter
-  (temp flater ut) estimeres **maksimal oppnåelig temperatur** pr sted,
-  og målet begrenses dit — kirken som flater ut på 18,5 °C får ikke
-  løfter om 21 °C på 30 min. «Estimert oppvarmingstid»-sensoren viser
-  modellen når ≥3 økter finnes (attributter: rate, estimert maks,
-  grunnlag, kilde-fordeling), ellers den gamle regresjonen.
-- **Utetemp-historikk pr måling**: ved øktslutt hentes vær-entitetens
-  `temperature`-historikk fra HA recorder for øktvinduet, og datapunktet
-  berikes med `outdoor_avg`/`outdoor_min`/`outdoor_max`. Estimatoren
-  bruker økt-gjennomsnittet (mer representativt enn start-snapshotet).
-- **Værprognose → estimat for kommende oppvarminger (v0.10.2)**:
-  time-for-time-prognose hentes fra vær-entiteten (hver poll), og ny
-  sensor **«{sted} neste oppvarming»** viser estimert varighet for neste
-  arrangements oppvarming med prognose-temp og -vind ved oppstartstid
-  som faktorer (inntemp antatt = øko-temp). Attributter: anbefalt
-  oppstartstidspunkt (arrangementsstart − estimat) — grunnlaget for
-  auto-lead. Uten prognosekilde brukes nåværende vær.
-- Heldagshendelser med sted teller som at bygget er i bruk hele perioden.
+Under **Feedinnstillinger**: oppdateringsintervall (standard 30 min),
+varsling ved på/av, og **grønnsgrense** for «utilgjengelig»-varsler
+(standard 5 min, 1–60).
 
 ## Sensorer
 
-Per sted (fire entiteter):
+Sju entiteter per sted, samlet på én enhet («Bakke») under feed-enheten:
 
-- **`{sted} varme`** — status: `komfort` / `øko`; attributter med aktiv
-  hendelse, neste hendelse og konfigurasjon
-- **`{sted} neste arrangement`** — navn på neste hendelse; attributter med
-  start, slutt, kategori og når oppvarmingen starter
-- **`{sted} måltemperatur`** — ønsket setpunkt nå (°C)
-- **`{sted} neste endring`** — timestamp for neste planlagte modusskifte
-  (device class `timestamp`, plotter fint i dashbord)
+| Sensor | Viser | Viktige attributter |
+|---|---|---|
+| **`{sted} varme`** | Status: `komfort` / `øko` | `current_temperature` (aktuell temp), aktiv/neste hendelse, konfigurasjon |
+| **`{sted} neste arrangement`** | Navnet på neste hendelse i feeden | start, slutt, kategori, når oppvarmingen starter |
+| **`{sted} måltemperatur`** | Ønsket setpunkt akkurat nå (°C) | — |
+| **`{sted} neste endring`** | Tidspunkt for neste planlagte modusskifte (timestamp) | neste modus, neste hendelse |
+| **`{sted} estimert oppvarmingstid`** | Estimert timer til komfort **hvis vi startet nå** — basert på faktisk inntemp og vær **nå**. Enhet **timer**, avrundet til nærmeste 0,5 h | `rate_per_time` (°C/t), `estimat_minutter` (råverdi), `estimert_maks_temp`, `konfidens` (lav/middels/høy), `modell_grunnlag`, `minet_fra_historikk`, `vind_justert`, `utetemp_justert` |
+| **`{sted} neste oppvarming`** | Estimert varighet for **neste arrangements** oppvarming, med **værprognose** (temp + vind ved oppstartstidspunktet) som faktor; inntemp antatt = øko-temp. Attributten **`anbefalt_oppstart`** = arrangementsstart − estimat (grunnlaget for auto-lead) | arrangement + start, `varmeplan_start`, `prognose_utetemp/vind_ved_oppstart`, `kilde` (prognose/vær-nå), `konfidens` |
+| **`{sted} oppvarmingsdata`** | Antall registrerte oppvarmingsøkter (både selvregistrerte og minede) | `målinger` (de fem siste med utetemp, inntemp, varighet, `reached`, `kilde`), `uten_temp_nådd`, pågående økt |
 
-## Varsling ved på/av
+### «Estimert tid (nå)» vs. «Neste oppvarming (prognose)»
 
-Ved hvert modusskifte fyrer integrasjonen en HA-event
-`church_heating_transition` (med sted, modus, temp, aktiv/neste hendelse) —
-nyttig for egne automasjoner — og sender en persistent notification
-(«🔥 Varmen er skrudd PÅ på Bakke …» / «❄️ … skrudd NED …»). Varsling kan
-slås av i *Feedinnstillinger*. Notification-ID-en er per sted, så kortet
-oppdateres i stedet for å dupliseres (og ved HA-restart).
+- **(nå)** svarer på *«hvis vi startet oppvarmingen akkurat nå?»* — bruker
+  faktisk inntemp og nåværende vær. Oppdateres kontinuerlig; bra til å
+  sammenligne med en pågående oppvarming (modellens selvvurdering).
+- **(prognose)** svarer på *«hva krever oppvarmingen til neste arrangement?»*
+  — bruker værprognose ved oppstartstidspunktet og antar at kirken ligger på
+  øko-temp når oppvarmingen begynner. `anbefalt_oppstart` er tallet
+  auto-lead vil styre etter.
+- Divergerer de to systematisk over tid, er det modellfeil — sammenligningen
+  (estimert vs. faktisk) er læringsgrunnlaget.
 
-**Companion apps:** samtidig pushes varselet til alle registrerte
-companion apps (`mobile_app_*`-tjenester). Varselet bruker `tag` per sted,
-så det erstatter seg selv på telefonen i stedet for å stable seg.
+## Læringsmodellen
+
+Integrasjonen bygger sin egen erfargingsbase for hver sted:
+
+1. **Egne målinger**: ved hver komfortstart snapshot'es utetemp (vær-entitet)
+   og inntemp (DeviReg). Når inntempen når målet — eller vinduet slutter —
+   registreres varigheten, med `reached` (temp nådd eller ikke) og
+   sluttårsak. Økter der målet ikke ble nådd holdes utenom regresjonen.
+   Ved øktslutt berikes punktet med utetemp-snitt/min/maks fra recorder.
+2. **Historikk-utvinning**: hvert 12. time spørres HA recorder om klima- og
+   vær-entitetenes historikk (siste 10 dager). Inntemp-serien analyseres:
+   lavpunkt → stigning → platå/stop = én økt. Dette fanger **både
+   varmestyrte og manuelle** oppvarminger. Minede økter dedupliseres mot
+   egne målinger.
+3. **Estimat** (`heating_model.py`, ren og testbar logikk):
+   `tid = (måltemp − inntemp) / rate(utetemp, vind)` der rate er
+   klimbingshastigheten i **8→20 °C-vinduet** (°C/time), justert lineært
+   mot utetemp (≥3 økter) og med vind-faktor (≥6 økter, klemt ±25 %).
+4. **Platå-deteksjon**: økter der tempen flater ut gir
+   **estimert maksimal oppnåelig temperatur** pr sted. Målet i estimatet
+   begrenses dit — en kirke som flater ut på 18,5 °C får aldri et
+   21 °C-estimat på 30 minutter. Under vinterforhold er dette ofte det
+   viktigste tallet av alle.
+
+Grunnlaget lagres i HA Store (rullerende 200 punkter) og overlever restart.
+
+## Automatisk dashbord
+
+Integrasjonen lager et Lovelace-dashbord **«Kirkevarme»** (URL: `kirke-varme`,
+sidepanel-ikon):
+
+- **Hovedside**: tile per sted (status + aktuell temp), neste arrangementer
+  og kalender med **oppvarmingsplanen i 7-dagers listevisning**
+- **Én side per sted**: termostat + aktuell temp, status, neste arrangement,
+  estimater (nå + prognose), oppvarmingsmålinger og historikk
+- **Arrangementer**: oversikt over feed-hendelsene
+
+Dashboaret genereres og oppdateres automatisk av integrasjonen.
+
+## Varsling og robusthet
+
+- **På/av-varsling**: ved hvert modusskifte fyres `church_heating_transition`
+  + persistent notification + push til alle companion apps (tag per sted).
+  Kan slås av i Feedinnstillinger.
+- **Manuelle endringer oppdages og varsles** (UI + companion apps +
+  `church_heating_manual_change`) — og **respekteres**: normal plan
+  gjenopptas ved neste modusskifte. Egen kommando åpner et 15 min
+  pending-vindu så ekko/overføring ikke varsles.
+- **Leveringsfeil varsles**: climate-entiteten utilgjengelig/mangler eller
+  kommando feiler → varsel (én per episode) + 60 s retry inntil levering.
+  **Grønnsgrense**: korte blipp (< 5 min, justerbart) gir ingen varsler.
+  Ved gjenoppretting sendes «i drift igjen»-bekreftelse umiddelbart
+  (`church_heating_delivery_issue`/`_ok`).
+- **Ingen varsel ved restart uten endring**: sist kommanderte tilstand
+  persisteres og gjenopprettes ved oppstart (gyldig i 24 t).
 
 ## Kalendere
 
-To kalender-entiteter per feed (vises i HAs kalenderkort og kan brukes i
-automasjoner):
-
-- **«Kirkearrangementer»** — de ekte feed-hendelsene. Beskrivelsen inneholder
-  varmeplanen pr arrangement: mappet sted, når komforten starter (lead-tid),
-  komfort/øko-temperatur. Umappede steder merkes «Ingen varmestyring».
-- **«Varmeplan»** — syntetiske hendelser som viser selve oppvarmingsvinduet:
-  fra `lead_hours` før arrangementsstart til slutt («🔥 Bakke – komfort 21 °C»).
+- **«Varmeplan»** — syntetiske hendelser som viser selve oppvarmingsvinduet
+  («🔥 Bakke – komfort 21 °C»). Dette er kalenderen dashboaret viser.
+- **«Kirkearrangementer»** — de ekte feed-hendelsene med varmeplan i
+  beskrivelsen.
 
 ## Enheter på integrasjonssiden
 
-Per feed-oppføring vises nå **enheter (devices)** i stedet for en flat liste
-med entiteter:
-
-- **«Kirkevarme-feed»** — kalenderne (Kirkearrangementer + Varmeplan)
-- **Én enhet per sted** (f.eks. «Bakke») — stedets fire sensorer samlet,
+- **«Kirkevarme-feed»** — kalenderne
+- **Én enhet per sted** (f.eks. «Bakke») — stedets sju sensorer samlet,
   nestet under feed-enheten
 
-Flere feeds (én per lokasjon) er også støttet: legg til integrasjonen på
-nytt med neste feed-URL, så får du en oppføring per bygg med egne steder.
+Flere feeds (én per lokasjon) er støttet: legg til integrasjonen på nytt med
+neste feed-URL.
 
 ## Utvikling
 
@@ -157,8 +153,11 @@ Lokal verifisering krever ingen HA-instans:
 
 ```bash
 python3 -m py_compile custom_components/church_heating/*.py
-python3 dev/test_schedule_logic.py
+python3 dev/test_schedule_logic.py     # tidslogikk, vinduer, estimat-regresjon
+python3 dev/test_heating_model.py      # økt-utvinning + vindu/rate-modellen
+python3 dev/test_names_defined.py      # statisk navnesjekk (NameError-felle)
 ```
 
-Tidslogikken bor i `schedule.py`/`ics.py` (kun stdlib, ingen HA-importer) og
-testes frittstående mot en ekte samlet feed i `dev/sample_feed.ics`.
+Tidslogikken bor i `schedule.py`/`ics.py` og modellen i `heating_model.py`
+(kun stdlib, ingen HA-importer) og testes frittstående — `dev/sample_feed.ics`
+er en ekte samlet feed. Ikonet genereres med `dev/make_icon.py` (Pillow).

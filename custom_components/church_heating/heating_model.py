@@ -18,6 +18,10 @@ import math
 from datetime import datetime, timedelta
 from typing import Any
 
+# Del-slices (restarts, konfig-endringer, varme oppstarter) holdes ut:
+# økten må dekke denne andelen av vinduet (target − window_floor)
+MIN_WINDOW_COVERAGE = 0.6
+
 # Vinduet som skal modelleres (Fredrik: 8-10 °C → 18-19/20 °C er kritisk)
 WINDOW_FLOOR = 8.0
 
@@ -155,6 +159,7 @@ def estimate_minutes(
     outdoor_now: float | None = None,
     wind_now: float | None = None,
     window_floor: float = WINDOW_FLOOR,
+    min_window_coverage: float = MIN_WINDOW_COVERAGE,
 ) -> dict[str, Any] | None:
     """Estimér minutter fra cur_indoor til target basert på målte økter.
 
@@ -165,16 +170,23 @@ def estimate_minutes(
     — kirken kommer sjelden høyere enn platået.
 
     Allerede 2 økter gir et provisorisk estimat (konfidens: lav).
+    Økter må dekke hoveddelen av vinduet (≥ min_window_coverage av
+    target − window_floor) — del-slices (restarts, konfigurasjons-
+    endringer, varme oppstarter) gir oppblåste rater og holdes ut.
     Returnerer None ved for lite grunnlag (<2 brukbare økter), ellers:
     minutes, modell, rate, maks_temp, grunnlag, konfidens, vind_med,
     utetemp_justert.
     """
+    window_span = max(target - window_floor, 1.0)
     brukbare = []
     for s in sessions or []:
         t_start = s.get("indoor_start")
         t_end = s.get("indoor_end")
         dur = s.get("duration_min")
         if t_start is None or t_end is None or dur is None or dur < 20:
+            continue
+        # Må dekke hoveddelen av 8→20-vinduet: del-slices gir støy
+        if (t_end - max(t_start, window_floor)) < min_window_coverage * window_span:
             continue
         brukbare.append(s)
     if len(brukbare) < 2:

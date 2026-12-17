@@ -131,6 +131,19 @@ check("uten wind_now → vind_med=False", r_uv["vind_med"] is False)
 gamle = [{"outdoor_temp": 0.0, "duration_min": 300.0, "reached": True}] * 5
 check("punkter uten indoor_end hoppes over", hm.estimate_minutes(gamle, cur_indoor=8.0, target=21.0) is None)
 
+# Del-slices (restarts/konfig-endringer) holdes ut av grunnlaget
+delslices = [
+    {"indoor_start": 7.2, "indoor_end": 19.0, "duration_min": 1318.1, "outdoor_temp": 2.6, "wind_avg": 18.3, "plateau": False},
+    {"indoor_start": 8.1, "indoor_end": 10.6, "duration_min": 88.0, "outdoor_temp": 6.2, "wind_avg": 15.2, "plateau": False},
+    {"indoor_start": 12.2, "indoor_end": 14.6, "duration_min": 137.5, "outdoor_temp": 4.6, "wind_avg": 4.4, "plateau": False},
+]
+r_slice = hm.estimate_minutes(delslices, cur_indoor=8.0, target=21.0, outdoor_now=3.0, wind_now=5.0)
+check("1 full økt + 2 del-slices → None (del-slices holdes ut)", r_slice is None)
+check("grunnlaget teller kun full-vindus-økter", hm.estimate_minutes(
+    delslices + [{"indoor_start": 6.0, "indoor_end": 18.0, "duration_min": 300.0, "outdoor_temp": 0.0, "wind_avg": 5.0, "plateau": True}],
+    cur_indoor=8.0, target=21.0,
+)["grunnlag"] == 2)
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

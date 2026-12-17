@@ -51,7 +51,8 @@
 </div>
 <button onclick="load()">↻ Oppdater</button>
 <span id="status" class="sub"></span>
-<div id="app">Laster …</div>
+<div id="view-reg"></div>
+<div id="view-set" style="display: none"></div>
 
 <script>
 // — Auth: panelet sender access-token via postMessage; fetchene bruker
@@ -118,6 +119,7 @@ function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span
 
 function renderRegistrations() {
   const app = document.getElementById("view-reg");
+  if (!app) return;
   if (!DATA.length) {
     app.innerHTML = "<div class='card'>Ingen Kirkevarme-oppføringer er aktive.</div>";
     return;
@@ -186,6 +188,7 @@ function renderRegistrations() {
 
 function renderSettings() {
   const app = document.getElementById("view-set");
+  if (!app) return;
   if (!DATA.length) {
     app.innerHTML = "<div class='card'>Ingen oppføringer aktive.</div>";
     return;

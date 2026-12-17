@@ -71,6 +71,9 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
 
     _attr_has_entity_name = True
     _suffix: str
+    # Settes True av estimatsensorene (timer-enhet) — ingen _attr_-oppslag
+    # på basisklassen (de fleste sensorer definerer dem ikke)
+    _suggest_hours_unit = False
 
     def __init__(
         self,
@@ -140,7 +143,7 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
     async def async_added_to_hass(self) -> None:
         """Sikre at HA foreslår timer for estimatene (gamle entiteter pinnet min)."""
         await super().async_added_to_hass()
-        if self._attr_native_unit_of_measurement != "h":
+        if not self._suggest_hours_unit:
             return
         registry = er.async_get(self.hass)
         registry.async_update_entity_options(
@@ -253,6 +256,7 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
     # Foreslå timer til HA (registeret pinnet tidligere «min» på gamle
     # entiteter); brukerens eget enhetsvalg har alltid forrang
     _attr_suggested_unit_of_measurement = "h"
+    _suggest_hours_unit = True
 
     def _outdoor_now(self) -> float | None:
         """Utetemp nå — arvet fra basisklassen."""
@@ -368,6 +372,7 @@ class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = "h"
     _attr_suggested_unit_of_measurement = "h"
+    _suggest_hours_unit = True
 
     @property
     def _next_state(self) -> dict[str, Any] | None:

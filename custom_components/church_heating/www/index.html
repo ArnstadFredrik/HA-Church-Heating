@@ -124,6 +124,9 @@ let ACCESS_TOKEN = null;
 let DATA = null;
 let SORT = {key: "start_ts", dir: "desc"};
 let KIRKE_FILTER = "alle";
+// Markerte rader (nøkler "entry_id|start_ts") — overlever sortering/filter
+let SELECTED = new Set();
+let CURRENT_KEYS = [];
 
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin) return;
@@ -229,7 +232,9 @@ function renderRegistrations() {
       ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
       : '<span class="muted">—</span>';
     const kirkeEsc = kirkeOf(s).replace(/'/g, "\\'");
+    const key = `${s.entry_id}|${s.start_ts}`;
     return `<tr>
+      <td><input type="checkbox" ${SELECTED.has(key) ? "checked" : ""} data-key="${key}" onclick="toggleRow(this)"></td>
       <td>${kirkeOf(s)}</td>
       <td>${fmtTs(s.start_ts)}</td>
       <td>${fmtTs(s.end_ts)}</td>
@@ -243,9 +248,8 @@ function renderRegistrations() {
     </tr>`;
   }).join("");
 
-  const minedButtons = DATA.map(e => e.sessions.some(s => s.kilde === "historikk")
-    ? `<button class="ghost" style="color:#f87171" onclick="confirmDeleteMined('${e.entry_id}', '${e.title.replace(/'/g, "\\'")}', ${e.sessions.filter(s => s.kilde === "historikk").length})">Slett historikk fra ${e.title}</button>`
-    : "").join("");
+  // Nøkler til de synlige (filtrerte/sorterte) radene — brukes av "velg alle"
+  CURRENT_KEYS = sessions.map(s => `${s.entry_id}|${s.start_ts}`);
 
   app.innerHTML = DATA.map(e => {
     const stateRows = e.states.map(s => {
@@ -274,16 +278,17 @@ function renderRegistrations() {
         <select onchange="setKirkeFilter(this.value)">${kirkeOptions}</select>
       </label>
       <span class="muted" style="font-size:.8rem">Klikk på kolonneoverskriftene for å sortere. Nyeste først som standard.</span>
+      ${SELECTED.size ? `<button class="destructive" onclick="confirmDeleteSelected()">🗑 Slett markerte (${SELECTED.size})</button>` : ""}
     </div>
     <table>
       <thead><tr>
+        <th><input type="checkbox" ${CURRENT_KEYS.length && CURRENT_KEYS.every(k => SELECTED.has(k)) ? "checked" : ""} onclick="toggleAll(this)"></th>
         ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet (h)")}
         ${th("indoor_start", "Inntemp")}${th("outdoor_temp", "Utetemp")}${th("wind_avg", "Vind")}
         ${th("kilde", "Kilde/status")}${th("event", "Kalender")}<th></th>
       </tr></thead>
-      <tbody>${rows || "<tr><td colspan='10' class='muted'>Ingen økter matcher filteret.</td></tr>"}</tbody>
+      <tbody>${rows || "<tr><td colspan='11' class='muted'>Ingen økter matcher filteret.</td></tr>"}</tbody>
     </table>
-    ${minedButtons ? `<div style="margin-top:14px">${minedButtons}</div>` : ""}
   </div>`;
 }
 
@@ -296,6 +301,58 @@ function setSort(key) {
 function setKirkeFilter(val) {
   KIRKE_FILTER = val;
   renderRegistrations();
+}
+
+/* ---------- Merking og gruppesletting ---------- */
+
+function toggleRow(cb) {
+  const key = cb.dataset.key;
+  if (cb.checked) SELECTED.add(key);
+  else SELECTED.delete(key);
+  renderRegistrations();
+}
+
+function toggleAll(cb) {
+  if (cb.checked) for (const k of CURRENT_KEYS) SELECTED.add(k);
+  else for (const k of CURRENT_KEYS) SELECTED.delete(k);
+  renderRegistrations();
+}
+
+function confirmDeleteSelected() {
+  const n = SELECTED.size;
+  if (!n) return;
+  // Grupper per kirke for en informativ bekreftelse
+  const kirker = {};
+  for (const e of DATA) {
+    for (const s of e.sessions) {
+      const key = `${e.entry_id}|${s.start_ts}`;
+      if (SELECTED.has(key)) {
+        const k = kirkeOf(s);
+        kirker[k] = (kirker[k] || 0) + 1;
+      }
+    }
+  }
+  const oversikt = Object.entries(kirker)
+    .map(([k, c]) => `<b>${k}</b>: ${c}`)
+    .join(", ");
+  openDialog(
+    "Slett markerte registreringer?",
+    `Sletter <b>${n}</b> registrerte oppvarminger (${oversikt}). De faller ut av estimatgrunnlaget ved neste oppdatering. Dette kan ikke angres.`,
+    `Slett ${n} registreringer`,
+    async () => {
+      for (const key of [...SELECTED]) {
+        const [entryId, ...rest] = key.split("|");
+        const startTs = rest.join("|");
+        await apiFetch("/api/church_heating/delete_point", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
+        });
+      }
+      SELECTED.clear();
+      load();
+    }
+  );
 }
 
 /* ---------- Alert Dialog ---------- */
@@ -402,22 +459,6 @@ function confirmDeleteSession(entryId, startTs, kirke, startVisning) {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
-      });
-      load();
-    }
-  );
-}
-
-function confirmDeleteMined(entryId, tittel, antall) {
-  openDialog(
-    "Slett historikk?",
-    `Sletter alle <b>${antall}</b> historikkregistrerte økter fra <b>${tittel}</b>. De minede øktene fanges gjerne inn igjen ved neste historikk-utvinning.`,
-    "Slett historikk",
-    async () => {
-      await apiFetch("/api/church_heating/delete_mined", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({entry_id: entryId}),
       });
       load();
     }

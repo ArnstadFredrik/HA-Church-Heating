@@ -117,6 +117,28 @@ function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span
 
 /* ---------- Registreringer (gruppert pr kirke) ---------- */
 
+function kirkeOf(s) {
+  return s.location || (s.event && s.event.location) || "Uten tilknytning";
+}
+
+// Sorterings-/filtertilstand: nyeste først som standard
+let SORT = {key: "start_ts", dir: "desc"};
+let KIRKE_FILTER = "alle";
+
+function setSort(key) {
+  if (SORT.key === key) {
+    SORT.dir = SORT.dir === "asc" ? "desc" : "asc";
+  } else {
+    SORT = {key, dir: "desc"};
+  }
+  renderRegistrations();
+}
+
+function setKirkeFilter(val) {
+  KIRKE_FILTER = val;
+  renderRegistrations();
+}
+
 function renderRegistrations() {
   const app = document.getElementById("view-reg");
   if (!app) return;
@@ -135,40 +157,52 @@ function renderRegistrations() {
       </tr>`;
     }).join("");
 
-    // Grupper økter pr kirke (fallback: uten kalendertilknytning)
-    const groups = {};
-    for (const s of e.sessions) {
-      const g = (s.event && s.event.location) || s.location || "Uten kalendertilknytning";
-      (groups[g] = groups[g] || []).push(s);
-    }
-    const groupNames = Object.keys(groups).sort();
-    const groupHtml = groupNames.map(g => {
-      const rows = groups[g].map(s => {
-        const kilde = s.kilde === "historikk" ? pill("minet", "historikk") : pill("målt");
-        const reached = s.reached === true ? pill("temp nådd", "reached-true")
-          : s.reached === false ? pill("ikke nådd", "reached-false")
-          : pill("—");
-        const ev = s.event
-          ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
-          : "—";
-        return `<tr>
-          <td>${fmtTs(s.start_ts)}</td>
-          <td>${fmtTs(s.end_ts)}</td>
-          <td>${num(s.duration_min)} min</td>
-          <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
-          <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
-          <td>${num(s.wind_avg)}</td>
-          <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
-          <td>${ev}</td>
-          <td class="row-actions"><button class="danger" onclick="del('${e.entry_id}', '${s.start_ts}')">Slett</button></td>
-        </tr>`;
-      }).join("");
-      return `<h3>${g} (${groups[g].length})</h3>
-      <table>
-        <tr><th>Start</th><th>Stopp</th><th>Varighet</th><th>Inntemp</th><th>Utetemp</th><th>Vind</th><th>Kilde/status</th><th>Kalender</th><th></th></tr>
-        ${rows}
-      </table>`;
-    }).join("") || "<p>Ingen registrerte økter ennå.</p>";
+    // Felles tabell: kirke-kolonne, filter og klikkbar sortering
+    const alleKirker = [...new Set(e.sessions.map(kirkeOf))].sort();
+    const kirkeOptions = ["alle", ...alleKirker]
+      .map(k => `<option value="${k}" ${KIRKE_FILTER === k ? "selected" : ""}>${k === "alle" ? "Alle kirker" : k}</option>`)
+      .join("");
+    let sessions = e.sessions.filter(
+      s => KIRKE_FILTER === "alle" || kirkeOf(s) === KIRKE_FILTER
+    );
+    const val = (s, key) => {
+      if (key === "kirke") return kirkeOf(s);
+      if (key === "kilde") return s.kilde === "historikk" ? "historikk" : "målt";
+      const v = s[key];
+      return v === null || v === undefined ? -Infinity : v;
+    };
+    sessions = [...sessions].sort((a, b) => {
+      const va = val(a, SORT.key), vb = val(b, SORT.key);
+      const cmp = typeof va === "number" && typeof vb === "number"
+        ? va - vb
+        : String(va).localeCompare(String(vb), "no");
+      return SORT.dir === "asc" ? cmp : -cmp;
+    });
+
+    const arrow = key => (SORT.key === key ? (SORT.dir === "asc" ? " ▲" : " ▼") : "");
+    const th = (key, label) => `<th style="cursor:pointer" onclick="setSort('${key}')">${label}${arrow(key)}</th>`;
+
+    const rows = sessions.map(s => {
+      const kilde = s.kilde === "historikk" ? pill("historikk", "historikk") : pill("målt");
+      const reached = s.reached === true ? pill("temp nådd", "reached-true")
+        : s.reached === false ? pill("ikke nådd", "reached-false")
+        : pill("—");
+      const ev = s.event
+        ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
+        : "—";
+      return `<tr>
+        <td>${kirkeOf(s)}</td>
+        <td>${fmtTs(s.start_ts)}</td>
+        <td>${fmtTs(s.end_ts)}</td>
+        <td>${num(s.duration_min)} min</td>
+        <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
+        <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
+        <td>${num(s.wind_avg)}</td>
+        <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
+        <td>${ev}</td>
+        <td class="row-actions"><button class="danger" onclick="del('${e.entry_id}', '${s.start_ts}')">Slett</button></td>
+      </tr>`;
+    }).join("") || "<tr><td colspan='10'>Ingen økter matcher filteret.</td></tr>";
 
     const minedCount = e.sessions.filter(s => s.kilde === "historikk").length;
 
@@ -178,7 +212,19 @@ function renderRegistrations() {
       <button class="secondary" onclick="recalc('${e.entry_id}')">↻ Tving gjenberegning</button>
       <h2>Tilstand nå</h2>
       <table><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr>${stateRows}</table>
-      ${groupHtml}
+      <h2>Registrerte oppvarminger (${sessions.length}${KIRKE_FILTER !== "alle" ? ` av ${e.sessions.length}` : ""})</h2>
+      <label>Filtrer etter kirke:
+        <select onchange="setKirkeFilter(this.value)">${kirkeOptions}</select>
+      </label>
+      <table>
+        <tr>
+          ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet")}
+          ${th("indoor_start", "Inntemp")}${th("outdoor_temp", "Utetemp")}${th("wind_avg", "Vind")}
+          ${th("kilde", "Kilde/status")}${th("event", "Kalender")}<th></th>
+        </tr>
+        ${rows}
+      </table>
+      <p class="sub">Klikk på kolonneoverskriftene for å sortere. Nyeste økt vises først som standard.</p>
       ${minedCount ? `<button class="danger" onclick="delMined('${e.entry_id}')">Slett alle ${minedCount} minedede økter</button>` : ""}
     </div>`;
   }).join("");

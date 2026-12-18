@@ -249,7 +249,7 @@ function renderRegistrations() {
       <td>${num(s.wind_avg)}</td>
       <td>${kilde} ${statusBadge} ${reached}${s.sluttarsak && s.reached !== true ? badge(s.sluttarsak, "fail") : ""}</td>
       <td>${ev}</td>
-      <td>${status === "rå" ? `<button class="ghost" onclick="confirmPoint('${s.entry_id}', '${s.start_ts}')">✓ Bekreft</button>` : ""} <button class="ghost" style="color:#f87171" onclick="confirmDeleteSession('${s.entry_id}', '${s.start_ts}', '${kirkeEsc}', '${fmtTs(s.start_ts)}')">Slett</button></td>
+      <td>${status === "rå" ? `<button class="ghost" onclick="setStatus('${s.entry_id}', '${s.start_ts}', 'bekreftet')">✓ Bekreft</button>` : (s.kilde === "historikk" ? `<button class="ghost" onclick="setStatus('${s.entry_id}', '${s.start_ts}', 'rå')">↺ Til rå</button>` : "")} <button class="ghost" style="color:#f87171" onclick="confirmDeleteSession('${s.entry_id}', '${s.start_ts}', '${kirkeEsc}', '${fmtTs(s.start_ts)}')">Slett</button></td>
     </tr>`;
   }).join("");
 
@@ -320,11 +320,11 @@ function setStatusFilter(val) {
   renderRegistrations();
 }
 
-async function confirmPoint(entryId, startTs) {
+async function setStatus(entryId, startTs, status) {
   await apiFetch("/api/church_heating/confirm_point", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
+    body: JSON.stringify({entry_id: entryId, start_ts: startTs, status}),
   });
   load();
 }

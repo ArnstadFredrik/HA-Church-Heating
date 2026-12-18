@@ -597,9 +597,13 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
 
     async def async_confirm_heating_point(self, start_ts: str) -> bool:
         """Bekreft en registrering (rå → bekreftet)."""
+        return await self.async_set_point_status(start_ts, "bekreftet")
+
+    async def async_set_point_status(self, start_ts: str, status: str) -> bool:
+        """Sett status på en registrering ('bekreftet' eller 'rå')."""
         for p in self.heating_data:
             if p.get("start_ts") == start_ts:
-                p["status"] = "bekreftet"
+                p["status"] = status
                 await self._persist_heating_data()
                 self.async_update_listeners()
                 return True

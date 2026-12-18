@@ -241,7 +241,7 @@ class ChurchHeatingDeletePointView(HomeAssistantView):
 
 
 class ChurchHeatingConfirmPointView(HomeAssistantView):
-    """Bekreft en registrering (rå → bekreftet)."""
+    """Bekreft en registrering (rå → bekreftet) — eller tilbake til rå."""
 
     url = f"{BASE_URL}/confirm_point"
     name = "api:church_heating:confirm_point"
@@ -250,10 +250,15 @@ class ChurchHeatingConfirmPointView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         body = await request.json()
+        status = body.get("status") or "bekreftet"
+        if status not in ("bekreftet", "rå"):
+            return web.json_response({"error": "ugyldig status"}, status=400)
         coordinator = _coordinator(request, body.get("entry_id"))
         if coordinator is None or not body.get("start_ts"):
             return web.json_response({"error": "ukjent entry eller start_ts"}, status=404)
-        confirmed = await coordinator.async_confirm_heating_point(body["start_ts"])
+        confirmed = await coordinator.async_set_point_status(
+            body["start_ts"], status
+        )
         return web.json_response({"confirmed": confirmed}, status=200 if confirmed else 404)
 
 

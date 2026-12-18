@@ -92,7 +92,11 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
             name=mapping[CONF_LOCATION],
             manufacturer="Kirkevarme",
             model="Varmestyrt sted",
-            via_device_id=(DOMAIN, entry.entry_id),
+            # NB: via_device_id krever en registrert device-id og avviser
+            # enheter når forelderen er registrert via identifiers — det
+            # brakk alle sensorene i 0.14.5. via_device (identifiers) er
+            # deprecated men fungerer; bytt først når HA 2027.8 krever det.
+            via_device=(DOMAIN, entry.entry_id),
         )
 
     def _state(self) -> dict[str, Any] | None:

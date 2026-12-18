@@ -239,7 +239,24 @@ def estimate_minutes(
     out_used = False
     vind_med = False
 
-    # Lineær rate vs. utetemp
+    # Relevans-vektet rate: økter med utetemp nærmest prognosen for
+    # oppvarmingsstarten veier mest (gaussisk vekt, σ = 4 °C). Brukes som
+    # grunnrate når regresjonen ikke har nok grunnlag (<3 obs) — slik at
+    # relevante datakilder veier tyngre enn irrelevante.
+    if outdoor_now is not None:
+        vektet = [(r, o) for r, o, _ in obs if o is not None]
+        if vektet:
+            total = 0.0
+            sum_r = 0.0
+            for r, o in vektet:
+                w = math.exp(-((o - outdoor_now) / 4.0) ** 2)
+                total += w
+                sum_r += r * w
+            if total > 0:
+                rate_used = max(sum_r / total, 0.05)
+                out_used = True
+
+    # Lineær rate vs. utetemp (overstyrer vektingen når grunnlaget finnes)
     w_obs = [(r, o) for r, o, _ in obs if o is not None]
     if outdoor_now is not None and len(w_obs) >= 3:
         xs = [o for _, o in w_obs]

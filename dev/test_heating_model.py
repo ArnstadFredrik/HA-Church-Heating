@@ -159,6 +159,21 @@ r_pl = hm.estimate_minutes(plataa_lav, cur_indoor=8.0, target=21.0, outdoor_now=
 check("platåøkter telles uansett dekning (maks ≈ 18,5)", r_pl is not None and abs(r_pl["maks_temp"] - 18.5) < 0.01)
 check("del-slice uten platå holdes fortsatt ute", r_pl["grunnlag"] == 2)
 
+# Relevans-vektet rate: med <3 obs skal økten nærmest prognosens utetemp
+# veie tyngst (her: +10-gradersøkten veier, -10-økten nesten ikke)
+import math as _math
+rel_a = {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 600.0, "outdoor_temp": -10.0, "wind_avg": 5.0}  # rate 1,0
+rel_b = {"indoor_start": 8.0, "indoor_end": 18.0, "duration_min": 300.0, "outdoor_temp": 10.0, "wind_avg": 5.0}   # rate 2,0
+r_rel = hm.estimate_minutes([rel_a, rel_b], cur_indoor=8.0, target=21.0, outdoor_now=9.0)
+w_a = _math.exp(-((-10.0 - 9.0) / 4.0) ** 2)
+w_b = _math.exp(-((10.0 - 9.0) / 4.0) ** 2)
+forventet_rate = (1.0 * w_a + 2.0 * w_b) / (w_a + w_b)
+forventet_min = round(min(max((21.0 - 8.0) / forventet_rate * 60.0, 10.0), 2160.0), 1)
+check("relevans-vektet rate: nær-prognose-økt dominerer", r_rel is not None and abs(r_rel["rate"] - forventet_rate) < 0.1 and abs(r_rel["minutes"] - forventet_min) < 2)
+check("relevans-vektet: skarp vinterøkt alene gir lavere rate", hm.estimate_minutes(
+    [rel_a, rel_b], cur_indoor=8.0, target=21.0, outdoor_now=-10.0
+)["rate"] < r_rel["rate"])
+
 # ---------- oppsummering ----------
 print()
 if FAILURES:

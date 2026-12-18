@@ -301,6 +301,7 @@ function renderRegistrations() {
       </tr></thead>
       <tbody>${rows || "<tr><td colspan='11' class='muted'>Ingen økter matcher filteret.</td></tr>"}</tbody>
     </table>
+    ${renderDeleted(e)}
   </div>`;
 }
 
@@ -325,6 +326,39 @@ async function setStatus(entryId, startTs, status) {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({entry_id: entryId, start_ts: startTs, status}),
+  });
+  load();
+}
+
+/* ---------- Slettede registreringer (gjenopprett) ---------- */
+
+function renderDeleted(e) {
+  const deleted = e.deleted || [];
+  if (!deleted.length) {
+    return "<p class='sub' style='margin-top:12px'>Ingen slettede registreringer.</p>";
+  }
+  const rows = deleted.map(d => `
+    <tr>
+      <td>${d.location || "—"}</td>
+      <td>${fmtTs(d.start_ts)}</td>
+      <td>${fmtTs(d.end_ts)}</td>
+      <td>${d.kilde || "—"}</td>
+      <td class="muted">${fmtTs(d.deleted_at)}</td>
+      <td><button class="ghost" onclick="restoreDeleted('${e.entry_id}', '${d.start_ts}')">↩ Gjenopprett</button></td>
+    </tr>`).join("");
+  return `
+    <h3>Slettede registreringer <span class="muted">(${deleted.length})</span> <span class="muted" style="font-weight:400;font-size:.8rem">— gjenopprett for å hente økten tilbake fra historikken</span></h3>
+    <table>
+      <thead><tr><th>Sted</th><th>Start</th><th>Stopp</th><th>Kilde</th><th>Slettet</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+async function restoreDeleted(entryId, startTs) {
+  await apiFetch("/api/church_heating/restore_deleted", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
   });
   load();
 }

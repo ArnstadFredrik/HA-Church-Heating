@@ -147,6 +147,11 @@ class ChurchHeatingDataView(HomeAssistantView):
                 {
                     "entry_id": entry_id,
                     "title": obj.entry.title,
+                    "deleted": sorted(
+                        obj.deleted_periods,
+                        key=lambda d: d.get("start_ts") or "",
+                        reverse=True,
+                    ),
                     "update_interval_min": int(
                         merged.get("update_interval", 30)
                     ),
@@ -262,6 +267,23 @@ class ChurchHeatingConfirmPointView(HomeAssistantView):
         return web.json_response({"confirmed": confirmed}, status=200 if confirmed else 404)
 
 
+class ChurchHeatingRestoreDeletedView(HomeAssistantView):
+    """Gjenopprett en slettet periode (fjern fra slett-registret + re-mining)."""
+
+    url = f"{BASE_URL}/restore_deleted"
+    name = "api:church_heating:restore_deleted"
+    requires_auth = True
+    methods = ["POST"]
+
+    async def post(self, request: web.Request) -> web.Response:
+        body = await request.json()
+        coordinator = _coordinator(request, body.get("entry_id"))
+        if coordinator is None or not body.get("start_ts"):
+            return web.json_response({"error": "ukjent entry eller start_ts"}, status=404)
+        restored = await coordinator.async_restore_deleted_period(body["start_ts"])
+        return web.json_response({"restored": restored}, status=200 if restored else 404)
+
+
 class ChurchHeatingDeleteMinedView(HomeAssistantView):
     """Slett alle minedede økter (historikk) for én entry."""
 
@@ -302,5 +324,6 @@ def async_register_http_views(hass: HomeAssistant) -> None:
     hass.http.register_view(ChurchHeatingDeletePointView())
     hass.http.register_view(ChurchHeatingDeleteMinedView())
     hass.http.register_view(ChurchHeatingConfirmPointView())
+    hass.http.register_view(ChurchHeatingRestoreDeletedView())
     hass.http.register_view(ChurchHeatingRecalculateView())
     _LOGGER.info("Kirkevarme web-API registrert på %s", BASE_URL)

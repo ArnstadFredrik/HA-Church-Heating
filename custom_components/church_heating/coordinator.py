@@ -599,6 +599,26 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         """Bekreft en registrering (rå → bekreftet)."""
         return await self.async_set_point_status(start_ts, "bekreftet")
 
+    async def async_restore_deleted_period(self, start_ts: str) -> bool:
+        """Fjern en periode fra slett-registret og miner på nytt.
+
+        Brukes når en registrering er slettet ved en feil — neste
+        historikk-utvinning kan da hente økten tilbake (hvis den fortsatt
+        ligger i recorder-vinduet).
+        """
+        before = len(self.deleted_periods)
+        self.deleted_periods = [
+            d for d in self.deleted_periods if d.get("start_ts") != start_ts
+        ]
+        if len(self.deleted_periods) == before:
+            return False
+        await self._persist_heating_data()
+        # Tving umiddelbar utvinning slik at økten kommer tilbake nå
+        self._last_mine = None
+        self.hass.async_create_task(self._mine_history())
+        self.async_update_listeners()
+        return True
+
     async def async_set_point_status(self, start_ts: str, status: str) -> bool:
         """Sett status på en registrering ('bekreftet' eller 'rå')."""
         for p in self.heating_data:

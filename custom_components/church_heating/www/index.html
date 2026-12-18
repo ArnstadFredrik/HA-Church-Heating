@@ -301,7 +301,7 @@ function renderRegistrations() {
       </tr></thead>
       <tbody>${rows || "<tr><td colspan='11' class='muted'>Ingen økter matcher filteret.</td></tr>"}</tbody>
     </table>
-    ${renderDeleted(e)}
+    ${renderDeleted()}
   </div>`;
 }
 
@@ -332,26 +332,32 @@ async function setStatus(entryId, startTs, status) {
 
 /* ---------- Slettede registreringer (gjenopprett) ---------- */
 
-function renderDeleted(e) {
-  const deleted = e.deleted || [];
-  if (!deleted.length) {
-    return "<p class='sub' style='margin-top:12px'>Ingen slettede registreringer.</p>";
-  }
-  const rows = deleted.map(d => `
+function renderDeleted() {
+  // Slettede registreringer på tvers av oppføringer (denne seksjonen
+  // ligger utenfor per-entry-mappingen, så den tar hele DATA)
+  const sections = (DATA || [])
+    .filter(en => (en.deleted || []).length)
+    .map(en => {
+      const rows = en.deleted.map(d => `
     <tr>
       <td>${d.location || "—"}</td>
       <td>${fmtTs(d.start_ts)}</td>
       <td>${fmtTs(d.end_ts)}</td>
       <td>${d.kilde || "—"}</td>
       <td class="muted">${fmtTs(d.deleted_at)}</td>
-      <td><button class="ghost" onclick="restoreDeleted('${e.entry_id}', '${d.start_ts}')">↩ Gjenopprett</button></td>
+      <td><button class="ghost" onclick="restoreDeleted('${en.entry_id}', '${d.start_ts}')">↩ Gjenopprett</button></td>
     </tr>`).join("");
-  return `
-    <h3>Slettede registreringer <span class="muted">(${deleted.length})</span> <span class="muted" style="font-weight:400;font-size:.8rem">— gjenopprett for å hente økten tilbake fra historikken</span></h3>
+      return `
+    <h3>${en.title} — slettede registreringer <span class="muted">(${en.deleted.length})</span> <span class="muted" style="font-weight:400;font-size:.8rem">— gjenopprett for å hente økten tilbake fra historikken</span></h3>
     <table>
       <thead><tr><th>Sted</th><th>Start</th><th>Stopp</th><th>Kilde</th><th>Slettet</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
+    });
+  if (!sections.length) {
+    return "<p class='sub' style='margin-top:12px'>Ingen slettede registreringer.</p>";
+  }
+  return sections.join("");
 }
 
 async function restoreDeleted(entryId, startTs) {

@@ -273,9 +273,13 @@ class ChurchHeatingEstimateSensor(_ChurchHeatingBase):
         return super()._current_indoor()
 
     def _model(self) -> dict[str, Any] | None:
-        """Vindu/rate-modellen når grunnlaget finnes."""
+        """Vindu/rate-modellen når grunnlaget finnes.
+
+        Datakilde: KUN bekreftede registreringer (målte + brukerbekreftede
+        historikkøkter) — rå registreringer skal ikke drive estimatet.
+        """
         return model_estimate_minutes(
-            self.coordinator.heating_data,
+            self.coordinator.confirmed_sessions(),
             cur_indoor=self._current_indoor(),
             target=float(self._mapping.get(CONF_COMFORT_TEMP, 21.0)),
             outdoor_now=self._outdoor_now(),
@@ -396,7 +400,7 @@ class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
         outdoor = fc[0] if fc else self._outdoor_now()
         wind = fc[1] if fc else self._wind_now()
         model = model_estimate_minutes(
-            self.coordinator.heating_data,
+            self.coordinator.confirmed_sessions(),
             cur_indoor=float(self._mapping.get(CONF_ECO_TEMP, 10.0)),
             target=float(self._mapping.get(CONF_COMFORT_TEMP, 21.0)),
             outdoor_now=outdoor,
@@ -418,7 +422,7 @@ class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
         eco = float(self._mapping.get(CONF_ECO_TEMP, 10.0))
         comfort = float(self._mapping.get(CONF_COMFORT_TEMP, 21.0))
         model = model_estimate_minutes(
-            self.coordinator.heating_data,
+            self.coordinator.confirmed_sessions(),
             cur_indoor=eco,
             target=comfort,
             outdoor_now=outdoor,
@@ -437,6 +441,9 @@ class ChurchHeatingNextHeatingSensor(_ChurchHeatingBase):
         if model:
             attrs["konfidens"] = model.get("konfidens")
             attrs["estimert_maks_temp"] = model.get("maks_temp")
+            attrs["bekreftede_registreringer"] = len(
+                self.coordinator.confirmed_sessions()
+            )
             if event is not None:
                 anbefalt = event.start - timedelta(minutes=model["minutes"])
                 attrs["anbefalt_oppstart"] = _fmt(anbefalt)

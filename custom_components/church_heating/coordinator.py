@@ -196,6 +196,20 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lagre oppvarmingsdata: %s", self.entry.title, err)
 
+    def confirmed_sessions(self) -> list[dict[str, Any]]:
+        """Kun bekreftede registreringer — datakilden for estimatene.
+
+        Målte økter er alltid bekreftet; historikkøkter må bekreftes i
+        admin-UI før de teller. Rå registreringer skal aldri drive
+        estimatet alene.
+        """
+        return [
+            p
+            for p in self.heating_data
+            if p.get("status") == "bekreftet"
+            or (not p.get("status") and p.get("kilde") != "historikk")
+        ]
+
     def forecast_at(self, weather_entity: str, when):
         """Nærmeste prognoserad (temp, vind) for et tidspunkt — eller None."""
         best, best_dt = None, None

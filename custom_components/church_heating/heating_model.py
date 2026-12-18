@@ -271,7 +271,7 @@ def estimate_minutes(
                     vind_med = True
 
     minutes = (target_eff - cur_indoor) / rate_used * 60.0
-    minutes = round(min(max(minutes, 10.0), 1440.0), 1)
+    minutes = round(min(max(minutes, 10.0), 2160.0), 1)
     return {
         "minutes": minutes,
         "modell": "vindu",

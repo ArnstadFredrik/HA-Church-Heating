@@ -42,8 +42,8 @@ def extract_sessions(
     indoor: list[tuple[datetime, float | None]],
     weather: list[tuple[datetime, float | None, float | None]],
     *,
-    rise_min: float = 2.0,
-    min_minutes: float = 30.0,
+    rise_min: float = 1.0,
+    min_minutes: float = 15.0,
     max_hours: float = 24.0,
     plateau_delta: float = 0.3,
     plateau_minutes: float = 90.0,
@@ -59,9 +59,11 @@ def extract_sessions(
     - fall under startpunktet
     - maks øktid (max_hours)
 
-    rise_min er bevisst lav (2 °C): en varm etterfølgende oppvarming (kirken
-    har ikke rukket å kjøle helt ned) stiger langt mindre enn full
-    vinterklimbing og skal likevel fanges.
+    rise_min er bevisst lav (1 °C): brukeren kan selv slette feil-
+    registreringer i admin-UI, så utvinningen skal være inkluderende —
+    men unngår fortsatt klare feil (< 1 °C støy). Tiden fra start til
+    platå registreres eksplisitt (plateau=True + duration) og er det
+    viktigste signalet for estimatet.
 
     Returnerer dicts med nøkler som matcher heating_data-formatet:
     indoor_start, indoor_end, duration_min, outdoor_temp, wind_avg,
@@ -170,9 +172,11 @@ def estimate_minutes(
     — kirken kommer sjelden høyere enn platået.
 
     Allerede 2 økter gir et provisorisk estimat (konfidens: lav).
-    Økter må dekke hoveddelen av vinduet (≥ min_window_coverage av
-    target − window_floor) — del-slices (restarts, konfigurasjons-
-    endringer, varme oppstarter) gir oppblåste rater og holdes ut.
+    Økter må normalt dekke ≥ min_window_coverage av vinduet
+    (target − window_floor) — men **platåøkter** (temp flater ut) telles
+    alltid uansett dekning: tiden fra start til platå er det viktigste
+    signalet, og målet begrenses til platået uansett. Del-slices uten
+    platå (restarts, konfigurasjonsendringer) holdes ut.
     Returnerer None ved for lite grunnlag (<2 brukbare økter), ellers:
     minutes, modell, rate, maks_temp, grunnlag, konfidens, vind_med,
     utetemp_justert.
@@ -185,8 +189,12 @@ def estimate_minutes(
         dur = s.get("duration_min")
         if t_start is None or t_end is None or dur is None or dur < 20:
             continue
-        # Må dekke hoveddelen av 8→20-vinduet: del-slices gir støy
-        if (t_end - max(t_start, window_floor)) < min_window_coverage * window_span:
+        # Platåøkter (start → platå) er primærdata; øvrige må dekke
+        # hoveddelen av vinduet, ellers gir de støy
+        if (
+            not s.get("plateau")
+            and (t_end - max(t_start, window_floor)) < min_window_coverage * window_span
+        ):
             continue
         brukbare.append(s)
     if len(brukbare) < 2:

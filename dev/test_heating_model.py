@@ -65,9 +65,14 @@ check("manuell økt = samme utvinning", sess2[0]["kilde"] == "historikk")
 flat = [(T0 + timedelta(minutes=m), 10.0) for m in range(0, 600, 30)]
 check("flat serie → ingen økter", hm.extract_sessions(flat, []) == [])
 
-# For kort stigning (< rise_min) ignoreres
-liten = [(T0 + timedelta(minutes=30 * i), 10.0 + 0.15 * i) for i in range(10)]
-check("stigning < 2 °C ignoreres", hm.extract_sessions(liten, []) == [])
+# For kort stigning (< rise_min på 1 °C) ignoreres
+liten = [(T0 + timedelta(minutes=30 * i), 10.0 + 0.1 * i) for i in range(10)]
+check("stigning < 1 °C ignoreres (støy)", hm.extract_sessions(liten, []) == [])
+
+# Liten men ekte stigning (1,35 °C over 2,25 t) fanges — inkluderende mining
+liten_ok = [(T0 + timedelta(minutes=15 * i), 16.0 + 0.15 * i) for i in range(10)]
+sess_liten = hm.extract_sessions(liten_ok, [])
+check("stigning 1,35 °C fanges (inkluderende mining)", len(sess_liten) == 1 and abs(sess_liten[0]["indoor_start"] - 16.0) < 0.3)
 
 # Moderne stigning (2-3 °C) — varm etterfølgende oppvarming — fanges
 varm = [(T0 + timedelta(minutes=30 * i), 16.0 + 0.2 * i) for i in range(12)]
@@ -143,6 +148,16 @@ check("grunnlaget teller kun full-vindus-økter", hm.estimate_minutes(
     delslices + [{"indoor_start": 6.0, "indoor_end": 18.0, "duration_min": 300.0, "outdoor_temp": 0.0, "wind_avg": 5.0, "plateau": True}],
     cur_indoor=8.0, target=21.0,
 )["grunnlag"] == 2)
+
+# Platåøkter telles alltid uansett dekning: start→platå er primærsignalet
+plataa_lav = [
+    {"indoor_start": 16.0, "indoor_end": 18.5, "duration_min": 120.0, "outdoor_temp": -3.0, "wind_avg": 6.0, "plateau": True},
+    {"indoor_start": 17.0, "indoor_end": 18.5, "duration_min": 90.0, "outdoor_temp": -2.0, "wind_avg": 5.0, "plateau": True},
+    {"indoor_start": 8.1, "indoor_end": 10.6, "duration_min": 88.0, "outdoor_temp": 6.2, "wind_avg": 15.2, "plateau": False},
+]
+r_pl = hm.estimate_minutes(plataa_lav, cur_indoor=8.0, target=21.0, outdoor_now=-2.0, wind_now=5.0)
+check("platåøkter telles uansett dekning (maks ≈ 18,5)", r_pl is not None and abs(r_pl["maks_temp"] - 18.5) < 0.01)
+check("del-slice uten platå holdes fortsatt ute", r_pl["grunnlag"] == 2)
 
 # ---------- oppsummering ----------
 print()

@@ -5,60 +5,125 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kirkevarme-admin</title>
 <style>
-  :root { color-scheme: dark; }
-  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #111827; color: #e5e7eb; }
-  h1 { font-size: 1.4rem; margin: 0 0 4px; }
-  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
-  h3 { font-size: 1rem; margin: 18px 0 6px; color: #d1d5db; }
-  .sub { color: #9ca3af; font-size: .85rem; margin-bottom: 16px; }
-  button { background: #2563eb; color: white; border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-size: .9rem; }
-  button.secondary { background: #374151; }
-  button.danger { background: #7f1d1d; }
-  button.save { background: #166534; }
-  button:hover { filter: brightness(1.15); }
-  table { width: 100%; border-collapse: collapse; margin: 8px 0 20px; font-size: .88rem; }
-  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #374151; vertical-align: top; }
-  th { color: #9ca3af; font-weight: 500; }
-  tr:hover td { background: #1f2937; }
-  .card { background: #1f2937; border-radius: 10px; padding: 16px; margin-bottom: 20px; }
-  .pill { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: .78rem; margin: 1px 2px; background: #374151; }
-  .pill.komfort { background: #b45309; }
-  .pill.historikk { background: #1e40af; }
-  .pill.reached-true { background: #166534; }
-  .pill.reached-false { background: #7f1d1d; }
-  .pill.bad { background: #7f1d1d; }
-  .row-actions { white-space: nowrap; }
-  .ok { color: #34d399; }
-  .warn { color: #fbbf24; }
-  .err { color: #f87171; }
-  code { background: #111827; padding: 1px 6px; border-radius: 4px; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-  .tabs button { background: #374151; }
-  .tabs button.active { background: #2563eb; }
-  input[type="number"], input[type="text"] { background: #111827; color: #e5e7eb; border: 1px solid #4b5563; border-radius: 6px; padding: 6px 8px; width: 90px; font-size: .88rem; }
-  label { display: inline-flex; align-items: center; gap: 6px; margin: 6px 14px 6px 0; font-size: .88rem; }
-  .msg { font-size: .85rem; margin-left: 10px; }
+  /* shadcn/ui-inspirert design (zinc dark) */
+  :root {
+    color-scheme: dark;
+    --background: #09090b;
+    --card: #0c0c0f;
+    --popover: #18181b;
+    --primary: #fafafa;
+    --primary-fg: #18181b;
+    --muted: #27272a;
+    --muted-fg: #a1a1aa;
+    --border: #27272a;
+    --destructive: #dc2626;
+    --destructive-fg: #fef2f2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--background); color: #fafafa; font-size: 14px; line-height: 1.5; }
+  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 2px; letter-spacing: -0.01em; }
+  h2 { font-size: 1rem; font-weight: 600; margin: 28px 0 12px; }
+  h3 { font-size: .9rem; font-weight: 600; margin: 20px 0 8px; }
+  .sub { color: var(--muted-fg); font-size: .85rem; margin: 0 0 20px; }
+
+  /* Button */
+  button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font-size: .85rem; font-weight: 500; cursor: pointer; background: var(--primary); color: var(--primary-fg); transition: opacity .15s; }
+  button:hover { opacity: .85; }
+  button.outline { background: transparent; border-color: var(--border); color: #e4e4e7; }
+  button.outline:hover { background: var(--muted); opacity: 1; }
+  button.ghost { background: transparent; color: #e4e4e7; }
+  button.ghost:hover { background: var(--muted); opacity: 1; }
+  button.destructive { background: var(--destructive); color: var(--destructive-fg); }
+  button:disabled { opacity: .5; cursor: default; }
+
+  /* Tabs (shadcn Tabs) */
+  .tabs { display: inline-flex; background: var(--muted); border-radius: 10px; padding: 4px; margin-bottom: 20px; }
+  .tabs button { background: transparent; color: var(--muted-fg); border: none; border-radius: 7px; padding: 6px 16px; }
+  .tabs button.active { background: var(--popover); color: #fafafa; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+
+  /* Card */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+
+  /* Table (shadcn Table) */
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  th, td { text-align: left; padding: 10px 12px; vertical-align: top; }
+  thead tr { border-bottom: 1px solid var(--border); }
+  tbody tr { border-bottom: 1px solid rgba(39,39,42,.55); }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: rgba(39,39,42,.35); }
+  th { color: var(--muted-fg); font-weight: 500; font-size: .8rem; white-space: nowrap; }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: #e4e4e7; }
+  .muted { color: var(--muted-fg); }
+
+  /* Badge */
+  .badge { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: .72rem; font-weight: 500; background: var(--muted); color: #d4d4d8; margin: 1px 2px; white-space: nowrap; }
+  .badge.komfort { background: #451a03; color: #fdba74; }
+  .badge.ok { background: #052e16; color: #86efac; }
+  .badge.fail { background: #450a0a; color: #fca5a5; }
+  .badge.blue { background: #172554; color: #93c5fd; }
+
+  /* Input / Select */
+  input[type="number"], input[type="text"], select { background: transparent; color: #fafafa; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: .85rem; font-family: inherit; }
+  input[type="number"] { width: 92px; }
+  select { cursor: pointer; }
+  select option { background: var(--popover); }
+  label { display: inline-flex; align-items: center; gap: 8px; margin: 6px 16px 6px 0; font-size: .85rem; color: #e4e4e7; }
+  input[type="checkbox"] { accent-color: #e4e4e7; width: 15px; height: 15px; }
+
+  /* Alert Dialog (shadcn) */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .overlay.open { display: flex; }
+  .dialog { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; max-width: 460px; width: 100%; box-shadow: 0 16px 48px rgba(0,0,0,.6); }
+  .dialog h2 { margin: 0 0 8px; }
+  .dialog .desc { color: var(--muted-fg); font-size: .88rem; margin-bottom: 20px; }
+  .dialog .desc b { color: #e4e4e7; font-weight: 600; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+  .msg { font-size: .82rem; margin-left: 10px; }
+  .ok { color: #4ade80; } .err { color: #f87171; }
   .ev { color: #93c5fd; }
-  .evtime { color: #9ca3af; font-size: .8rem; }
+  .evtime { color: var(--muted-fg); font-size: .78rem; }
+  code { background: var(--muted); padding: 1px 6px; border-radius: 5px; font-size: .8rem; }
+  .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 </style>
 </head>
 <body>
 <h1>🔥 Kirkevarme-admin</h1>
-<div class="sub">Registrerte oppvarmingsøkter, konfigurasjon og tilstand.</div>
+<p class="sub">Registrerte oppvarminger, tilstand og innstillinger.</p>
+
 <div class="tabs">
   <button id="tab-reg" class="active" onclick="showTab('reg')">Registreringer</button>
   <button id="tab-set" onclick="showTab('set')">Innstillinger</button>
 </div>
-<button onclick="load()">↻ Oppdater</button>
-<span id="status" class="sub"></span>
+
+<div class="toolbar">
+  <button class="outline" onclick="load()">↻ Oppdater</button>
+  <span id="status" class="sub" style="margin:0">Laster …</span>
+</div>
+
 <div id="view-reg"></div>
-<div id="view-set" style="display: none"></div>
+<div id="view-set" style="display:none"></div>
+
+<!-- Alert Dialog -->
+<div class="overlay" id="dialog-overlay" onclick="if (event.target === this) closeDialog()">
+  <div class="dialog" role="alertdialog" aria-modal="true">
+    <h2 id="dlg-title">Slett?</h2>
+    <p class="desc" id="dlg-desc"></p>
+    <div class="dialog-actions">
+      <button class="outline" onclick="closeDialog()">Avbryt</button>
+      <button class="destructive" id="dlg-confirm">Slett</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // — Auth: panelet sender access-token via postMessage; fetchene bruker
 //   Authorization: Bearer. Ved 401 ber vi om ferskt token og prøver igjen.
 let ACCESS_TOKEN = null;
 let DATA = null;
+let SORT = {key: "start_ts", dir: "desc"};
+let KIRKE_FILTER = "alle";
 
 window.addEventListener("message", (event) => {
   if (event.origin !== window.location.origin) return;
@@ -96,6 +161,8 @@ function showTab(tab) {
 
 const fmtTs = s => s ? s.replace("T", " ").slice(0, 16) : "—";
 const num = v => v === null || v === undefined ? "—" : Number(v).toLocaleString("no-NO", {maximumFractionDigits: 1});
+const hours = min => num(Math.round(min / 60 * 2) / 2) + " h";
+const kirkeOf = s => s.location || (s.event && s.event.location) || "Uten tilknytning";
 
 async function load() {
   const statusEl = document.getElementById("status");
@@ -104,7 +171,7 @@ async function load() {
     const res = await apiFetch("/api/church_heating/data");
     const data = await res.json();
     window._loaded = true;
-    statusEl.textContent = new Date().toLocaleString("no-NO");
+    statusEl.textContent = "Oppdatert " + new Date().toLocaleTimeString("no-NO");
     DATA = data.entries || [];
     renderRegistrations();
     renderSettings();
@@ -113,31 +180,9 @@ async function load() {
   }
 }
 
-function pill(text, cls) { return `<span class="pill ${cls || ''}">${text}</span>`; }
+function badge(text, cls) { return `<span class="badge ${cls || ''}">${text}</span>`; }
 
-/* ---------- Registreringer (gruppert pr kirke) ---------- */
-
-function kirkeOf(s) {
-  return s.location || (s.event && s.event.location) || "Uten tilknytning";
-}
-
-// Sorterings-/filtertilstand: nyeste først som standard
-let SORT = {key: "start_ts", dir: "desc"};
-let KIRKE_FILTER = "alle";
-
-function setSort(key) {
-  if (SORT.key === key) {
-    SORT.dir = SORT.dir === "asc" ? "desc" : "asc";
-  } else {
-    SORT = {key, dir: "desc"};
-  }
-  renderRegistrations();
-}
-
-function setKirkeFilter(val) {
-  KIRKE_FILTER = val;
-  renderRegistrations();
-}
+/* ---------- Registreringer: én samlet tabell, filter + sortering ---------- */
 
 function renderRegistrations() {
   const app = document.getElementById("view-reg");
@@ -146,9 +191,65 @@ function renderRegistrations() {
     app.innerHTML = "<div class='card'>Ingen Kirkevarme-oppføringer er aktive.</div>";
     return;
   }
+
+  // Samle økter fra alle oppføringer i én tabell
+  const all = [];
+  for (const e of DATA) {
+    for (const s of e.sessions) all.push({entry_id: e.entry_id, feed: e.title, ...s});
+  }
+
+  const alleKirker = [...new Set(all.map(kirkeOf))].sort();
+  const kirkeOptions = ["alle", ...alleKirker]
+    .map(k => `<option value="${k}" ${KIRKE_FILTER === k ? "selected" : ""}>${k === "alle" ? "Alle kirker" : k}</option>`)
+    .join("");
+
+  let sessions = all.filter(s => KIRKE_FILTER === "alle" || kirkeOf(s) === KIRKE_FILTER);
+  const val = (s, key) => {
+    if (key === "kirke") return kirkeOf(s);
+    if (key === "kilde") return s.kilde === "historikk" ? "historikk" : "målt";
+    if (key === "event") return s.event ? s.event.summary : "";
+    const v = s[key];
+    return v === null || v === undefined ? -Infinity : v;
+  };
+  sessions = [...sessions].sort((a, b) => {
+    const va = val(a, SORT.key), vb = val(b, SORT.key);
+    const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "no");
+    return SORT.dir === "asc" ? cmp : -cmp;
+  });
+
+  const arrow = key => (SORT.key === key ? (SORT.dir === "asc" ? " ▲" : " ▼") : "");
+  const th = (key, label) => `<th class="sortable" onclick="setSort('${key}')">${label}${arrow(key)}</th>`;
+
+  const rows = sessions.map(s => {
+    const kilde = s.kilde === "historikk" ? badge("historikk", "blue") : badge("målt");
+    const reached = s.reached === true ? badge("temp nådd", "ok")
+      : s.reached === false ? badge("ikke nådd", "fail")
+      : badge("—");
+    const ev = s.event
+      ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
+      : '<span class="muted">—</span>';
+    const kirkeEsc = kirkeOf(s).replace(/'/g, "\\'");
+    return `<tr>
+      <td>${kirkeOf(s)}</td>
+      <td>${fmtTs(s.start_ts)}</td>
+      <td>${fmtTs(s.end_ts)}</td>
+      <td title="${num(s.duration_min)} min">${hours(s.duration_min)}</td>
+      <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
+      <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` <span class="muted">(snitt ${num(s.outdoor_avg)})</span>` : ""}</td>
+      <td>${num(s.wind_avg)}</td>
+      <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? badge(s.sluttarsak, "fail") : ""}</td>
+      <td>${ev}</td>
+      <td><button class="ghost" style="color:#f87171" onclick="confirmDeleteSession('${s.entry_id}', '${s.start_ts}', '${kirkeEsc}', '${fmtTs(s.start_ts)}')">Slett</button></td>
+    </tr>`;
+  }).join("");
+
+  const minedButtons = DATA.map(e => e.sessions.some(s => s.kilde === "historikk")
+    ? `<button class="ghost" style="color:#f87171" onclick="confirmDeleteMined('${e.entry_id}', '${e.title.replace(/'/g, "\\'")}', ${e.sessions.filter(s => s.kilde === "historikk").length})">Slett historikk fra ${e.title}</button>`
+    : "").join("");
+
   app.innerHTML = DATA.map(e => {
     const stateRows = e.states.map(s => {
-      const mode = s.mode === "komfort" ? pill("🔥 " + s.mode, "komfort") : pill("❄️ " + s.mode);
+      const mode = s.mode === "komfort" ? badge("🔥 " + s.mode, "komfort") : badge("❄️ " + s.mode);
       return `<tr>
         <td>${s.location}</td>
         <td>${mode} ${num(s.target_temp)} °C</td>
@@ -156,80 +257,66 @@ function renderRegistrations() {
         <td>${fmtTs(s.next_change)}</td>
       </tr>`;
     }).join("");
-
-    // Felles tabell: kirke-kolonne, filter og klikkbar sortering
-    const alleKirker = [...new Set(e.sessions.map(kirkeOf))].sort();
-    const kirkeOptions = ["alle", ...alleKirker]
-      .map(k => `<option value="${k}" ${KIRKE_FILTER === k ? "selected" : ""}>${k === "alle" ? "Alle kirker" : k}</option>`)
-      .join("");
-    let sessions = e.sessions.filter(
-      s => KIRKE_FILTER === "alle" || kirkeOf(s) === KIRKE_FILTER
-    );
-    const val = (s, key) => {
-      if (key === "kirke") return kirkeOf(s);
-      if (key === "kilde") return s.kilde === "historikk" ? "historikk" : "målt";
-      const v = s[key];
-      return v === null || v === undefined ? -Infinity : v;
-    };
-    sessions = [...sessions].sort((a, b) => {
-      const va = val(a, SORT.key), vb = val(b, SORT.key);
-      const cmp = typeof va === "number" && typeof vb === "number"
-        ? va - vb
-        : String(va).localeCompare(String(vb), "no");
-      return SORT.dir === "asc" ? cmp : -cmp;
-    });
-
-    const arrow = key => (SORT.key === key ? (SORT.dir === "asc" ? " ▲" : " ▼") : "");
-    const th = (key, label) => `<th style="cursor:pointer" onclick="setSort('${key}')">${label}${arrow(key)}</th>`;
-
-    const rows = sessions.map(s => {
-      const kilde = s.kilde === "historikk" ? pill("historikk", "historikk") : pill("målt");
-      const reached = s.reached === true ? pill("temp nådd", "reached-true")
-        : s.reached === false ? pill("ikke nådd", "reached-false")
-        : pill("—");
-      const ev = s.event
-        ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
-        : "—";
-      const varighet = `<span title="${num(s.duration_min)} min">${num(Math.round(s.duration_min / 60 * 2) / 2)} h</span>`;
-      return `<tr>
-        <td>${kirkeOf(s)}</td>
-        <td>${fmtTs(s.start_ts)}</td>
-        <td>${fmtTs(s.end_ts)}</td>
-        <td>${varighet}</td>
-        <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
-        <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
-        <td>${num(s.wind_avg)}</td>
-        <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? pill(s.sluttarsak, "bad") : ""}</td>
-        <td>${ev}</td>
-        <td class="row-actions"><button class="danger" onclick="del('${e.entry_id}', '${s.start_ts}')">Slett</button></td>
-      </tr>`;
-    }).join("") || "<tr><td colspan='10'>Ingen økter matcher filteret.</td></tr>";
-
-    const minedCount = e.sessions.filter(s => s.kilde === "historikk").length;
-
     return `
     <div class="card">
-      <h2>${e.title}</h2>
-      <button class="secondary" onclick="recalc('${e.entry_id}')">↻ Tving gjenberegning</button>
-      <h2>Tilstand nå</h2>
-      <table><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr>${stateRows}</table>
-      <h2>Registrerte oppvarminger (${sessions.length}${KIRKE_FILTER !== "alle" ? ` av ${e.sessions.length}` : ""})</h2>
-      <label>Filtrer etter kirke:
+      <h3 style="margin-top:0">${e.title}</h3>
+      <button class="outline" onclick="recalc('${e.entry_id}')">↻ Gjenberegn estimater</button>
+      <table style="margin-top:12px">
+        <thead><tr><th>Sted</th><th>Modus</th><th>Neste arrangement</th><th>Neste endring</th></tr></thead>
+        <tbody>${stateRows}</tbody>
+      </table>
+    </div>`;
+  }).join("") + `
+  <div class="card">
+    <h3 style="margin-top:0">Registrerte oppvarminger <span class="muted">(${sessions.length}${KIRKE_FILTER !== "alle" ? ` av ${all.length}` : ""})</span></h3>
+    <div class="toolbar">
+      <label>Filtrer etter kirke
         <select onchange="setKirkeFilter(this.value)">${kirkeOptions}</select>
       </label>
-      <table>
-        <tr>
-          ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet (h)")}
-          ${th("indoor_start", "Inntemp")}${th("outdoor_temp", "Utetemp")}${th("wind_avg", "Vind")}
-          ${th("kilde", "Kilde/status")}${th("event", "Kalender")}<th></th>
-        </tr>
-        ${rows}
-      </table>
-      <p class="sub">Klikk på kolonneoverskriftene for å sortere. Nyeste økt vises først som standard.</p>
-      ${minedCount ? `<button class="danger" onclick="delMined('${e.entry_id}')">Slett alle ${minedCount} minedede økter</button>` : ""}
-    </div>`;
-  }).join("");
+      <span class="muted" style="font-size:.8rem">Klikk på kolonneoverskriftene for å sortere. Nyeste først som standard.</span>
+    </div>
+    <table>
+      <thead><tr>
+        ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet (h)")}
+        ${th("indoor_start", "Inntemp")}${th("outdoor_temp", "Utetemp")}${th("wind_avg", "Vind")}
+        ${th("kilde", "Kilde/status")}${th("event", "Kalender")}<th></th>
+      </tr></thead>
+      <tbody>${rows || "<tr><td colspan='10' class='muted'>Ingen økter matcher filteret.</td></tr>"}</tbody>
+    </table>
+    ${minedButtons ? `<div style="margin-top:14px">${minedButtons}</div>` : ""}
+  </div>`;
 }
+
+function setSort(key) {
+  if (SORT.key === key) SORT.dir = SORT.dir === "asc" ? "desc" : "asc";
+  else SORT = {key, dir: "desc"};
+  renderRegistrations();
+}
+
+function setKirkeFilter(val) {
+  KIRKE_FILTER = val;
+  renderRegistrations();
+}
+
+/* ---------- Alert Dialog ---------- */
+
+let DIALOG_CB = null;
+function openDialog(title, descHtml, confirmLabel, cb) {
+  document.getElementById("dlg-title").textContent = title;
+  document.getElementById("dlg-desc").innerHTML = descHtml;
+  document.getElementById("dlg-confirm").textContent = confirmLabel || "Slett";
+  DIALOG_CB = cb;
+  document.getElementById("dialog-overlay").classList.add("open");
+}
+function closeDialog() {
+  document.getElementById("dialog-overlay").classList.remove("open");
+  DIALOG_CB = null;
+}
+document.getElementById("dlg-confirm").addEventListener("click", () => {
+  if (DIALOG_CB) DIALOG_CB();
+  closeDialog();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDialog(); });
 
 /* ---------- Innstillinger ---------- */
 
@@ -244,26 +331,28 @@ function renderSettings() {
     const mappingInputs = e.mappings.map(m => `
       <h3>${m.location}</h3>
       <table>
-        <tr><th>Innstilling</th><th>Verdi</th></tr>
-        <tr><td>Komforttemperatur (°C)</td><td><input type="number" step="0.5" min="5" max="35" id="f-${m.mid}-comfort" value="${num(m.comfort)}"></td></tr>
-        <tr><td>Øko/frost-temperatur (°C)</td><td><input type="number" step="0.5" min="0" max="20" id="f-${m.mid}-eco" value="${num(m.eco)}"></td></tr>
-        <tr><td>Oppvarming starter (timer før)</td><td><input type="number" step="0.5" min="0.5" max="24" id="f-${m.mid}-lead_hours" value="${num(m.lead_hours)}"></td></tr>
-        <tr><td>Ettervarme (minutter)</td><td><input type="number" step="15" min="0" max="720" id="f-${m.mid}-delay_off_minutes" value="${num(m.delay_off_minutes)}"></td></tr>
-        <tr><td>Climate-entitet</td><td><code>${m.climate}</code></td></tr>
-        <tr><td>Vær-entitet</td><td><code>${m.weather || "—"}</code></td></tr>
+        <tbody>
+        <tr><th>Komforttemperatur (°C)</th><td><input type="number" step="0.5" min="5" max="35" id="f-${m.mid}-comfort" value="${num(m.comfort)}"></td></tr>
+        <tr><th>Øko/frost-temperatur (°C)</th><td><input type="number" step="0.5" min="0" max="20" id="f-${m.mid}-eco" value="${num(m.eco)}"></td></tr>
+        <tr><th>Oppvarming starter (timer før)</th><td><input type="number" step="0.5" min="0.5" max="24" id="f-${m.mid}-lead_hours" value="${num(m.lead_hours)}"></td></tr>
+        <tr><th>Ettervarme (minutter)</th><td><input type="number" step="15" min="0" max="720" id="f-${m.mid}-delay_off_minutes" value="${num(m.delay_off_minutes)}"></td></tr>
+        <tr><th>Climate-entitet</th><td><code>${m.climate}</code></td></tr>
+        <tr><th>Vær-entitet</th><td><code>${m.weather || "—"}</code></td></tr>
+        </tbody>
       </table>`).join("");
 
     return `
     <div class="card">
-      <h2>${e.title}</h2>
-      <h3>Feedinnstillinger</h3>
+      <h3 style="margin-top:0">${e.title} — feed</h3>
       <label>Oppdateringsintervall (min): <input type="number" step="5" min="5" max="720" id="f-e-${e.entry_id}-update_interval" value="${e.update_interval_min}"></label>
       <label><input type="checkbox" id="f-e-${e.entry_id}-notify_transitions" ${e.notify_transitions ? "checked" : ""}> Varsle ved på/av</label>
       <label>Grønnsgrense utilgjengelig (min): <input type="number" step="1" min="1" max="60" id="f-e-${e.entry_id}-offline_grace_minutes" value="${num(e.offline_grace_minutes)}"></label>
       ${mappingInputs}
-      <button class="save" onclick="save('${e.entry_id}')">💾 Lagre innstillinger</button>
-      <span id="msg-${e.entry_id}" class="msg"></span>
-      <p class="sub">Ved lagring lastes oppføringen på nytt automatisk (tar noen sekunder) — siden oppdateres selv.</p>
+      <div style="margin-top:16px">
+        <button onclick="save('${e.entry_id}')">💾 Lagre innstillinger</button>
+        <span id="msg-${e.entry_id}" class="msg"></span>
+      </div>
+      <p class="sub" style="margin-top:10px">Ved lagring lastes oppføringen på nytt automatisk (noen sekunder) — siden oppdateres selv.</p>
     </div>`;
   }).join("");
 }
@@ -303,24 +392,36 @@ async function save(entryId) {
 
 /* ---------- Slett / gjenberegning ---------- */
 
-async function del(entryId, startTs) {
-  if (!confirm("Slett denne registreringen?")) return;
-  await apiFetch("/api/church_heating/delete_point", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
-  });
-  load();
+function confirmDeleteSession(entryId, startTs, kirke, startVisning) {
+  openDialog(
+    "Slett registrering?",
+    `Sletter økten for <b>${kirke}</b> med start <b>${startVisning}</b>. Den vil da også falle ut av estimatgrunnlaget ved neste oppdatering.`,
+    "Slett registrering",
+    async () => {
+      await apiFetch("/api/church_heating/delete_point", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
+      });
+      load();
+    }
+  );
 }
 
-async function delMined(entryId) {
-  if (!confirm("Slett ALLE minedede økter (fra recorder-historikk) for denne feeden?")) return;
-  await apiFetch("/api/church_heating/delete_mined", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({entry_id: entryId}),
-  });
-  load();
+function confirmDeleteMined(entryId, tittel, antall) {
+  openDialog(
+    "Slett historikk?",
+    `Sletter alle <b>${antall}</b> historikkregistrerte økter fra <b>${tittel}</b>. De minede øktene fanges gjerne inn igjen ved neste historikk-utvinning.`,
+    "Slett historikk",
+    async () => {
+      await apiFetch("/api/church_heating/delete_mined", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({entry_id: entryId}),
+      });
+      load();
+    }
+  );
 }
 
 async function recalc(entryId) {

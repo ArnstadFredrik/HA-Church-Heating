@@ -25,7 +25,9 @@ class ChurchHeatingAdminPanel extends HTMLElement {
       "display: block",
       "background-color: var(--primary-background-color, #fafafa)",
     ].join("; ");
-    iframe.src = "/church_heating/www/index.html";
+    // Cache-busting: ny URL ved hver panelåpning, så HACS-oppdateringer
+    // til www/index.html aldri sitter fast i browser-cachen
+    iframe.src = `/church_heating/www/index.html?v=${Date.now()}`;
     iframe.addEventListener("load", () => this._postToken());
     this.appendChild(iframe);
     this._iframe = iframe;

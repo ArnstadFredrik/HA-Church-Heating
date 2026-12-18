@@ -113,28 +113,37 @@ class ChurchHeatingDataView(HomeAssistantView):
                 s["end_ts"] = (start + timedelta(minutes=dur)).isoformat()
                 if s.get("event"):
                     continue
+                kandidater = []
                 for m in merged.get(CONF_MAPPINGS, []):
                     if s.get("location") and s["location"] != m[CONF_LOCATION]:
                         continue
-                    lead = timedelta(hours=float(m.get(CONF_LEAD_HOURS, 2.0)))
                     delay = timedelta(
                         minutes=float(m.get(CONF_DELAY_OFF_MINUTES, 60.0))
                     )
                     for ev in events or []:
                         if not location_matches(m[CONF_LOCATION], ev.location or ""):
                             continue
-                        if ev.start - lead - timedelta(minutes=10) <= start <= (
-                            ev.end + delay
-                        ):
-                            s["event"] = {
-                                "summary": ev.summary,
-                                "start": ev.start.isoformat(),
-                                "end": ev.end.isoformat(),
-                                "location": m[CONF_LOCATION],
-                            }
-                            break
-                    if s.get("event"):
-                        break
+                        # Forvarming: økten varmer for det første
+                        # arrangementet som starter etter øktstart —
+                        # innen 36 t (maks øktid). Lang forvarming (lenger
+                        # enn lead) skal også fanges.
+                        if ev.start >= start and (
+                            ev.start - start
+                        ) <= timedelta(hours=36):
+                            kandidater.append((ev.start, ev, m))
+                        # Økt som starter under/seint i arrangementet
+                        # (ettervarme, forlenget komfort)
+                        elif ev.start <= start <= (ev.end + delay):
+                            kandidater.append((ev.start, ev, m))
+                if kandidater:
+                    kandidater.sort(key=lambda t: t[0])
+                    _, ev, m = kandidater[0]
+                    s["event"] = {
+                        "summary": ev.summary,
+                        "start": ev.start.isoformat(),
+                        "end": ev.end.isoformat(),
+                        "location": m[CONF_LOCATION],
+                    }
             entries.append(
                 {
                     "entry_id": entry_id,

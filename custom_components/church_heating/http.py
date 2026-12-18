@@ -240,6 +240,23 @@ class ChurchHeatingDeletePointView(HomeAssistantView):
         return web.json_response({"deleted": deleted}, status=200 if deleted else 404)
 
 
+class ChurchHeatingConfirmPointView(HomeAssistantView):
+    """Bekreft en registrering (rå → bekreftet)."""
+
+    url = f"{BASE_URL}/confirm_point"
+    name = "api:church_heating:confirm_point"
+    requires_auth = True
+    methods = ["POST"]
+
+    async def post(self, request: web.Request) -> web.Response:
+        body = await request.json()
+        coordinator = _coordinator(request, body.get("entry_id"))
+        if coordinator is None or not body.get("start_ts"):
+            return web.json_response({"error": "ukjent entry eller start_ts"}, status=404)
+        confirmed = await coordinator.async_confirm_heating_point(body["start_ts"])
+        return web.json_response({"confirmed": confirmed}, status=200 if confirmed else 404)
+
+
 class ChurchHeatingDeleteMinedView(HomeAssistantView):
     """Slett alle minedede økter (historikk) for én entry."""
 
@@ -279,5 +296,6 @@ def async_register_http_views(hass: HomeAssistant) -> None:
     hass.http.register_view(ChurchHeatingSettingsView())
     hass.http.register_view(ChurchHeatingDeletePointView())
     hass.http.register_view(ChurchHeatingDeleteMinedView())
+    hass.http.register_view(ChurchHeatingConfirmPointView())
     hass.http.register_view(ChurchHeatingRecalculateView())
     _LOGGER.info("Kirkevarme web-API registrert på %s", BASE_URL)

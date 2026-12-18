@@ -37,6 +37,7 @@ from .const import (
     DEFAULT_DELAY_OFF_MINUTES,
     DEFAULT_OFFLINE_GRACE_MINUTES,
     DEFAULT_UPDATE_INTERVAL,
+    DELETED_MAX_POINTS,
     EVENT_TRANSITION,
     HEATING_DATA_MAX_POINTS,
     MAX_HEATING_SESSION_SECONDS,
@@ -87,6 +88,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             hass, 1, f"church_heating.heating_data.{entry.entry_id}"
         )
         self.heating_data: list[dict[str, Any]] = []
+        # Persistert register over slettede perioder: slettinger skal
+        # aldri hentes inn på nytt av historikk-utvinningen
+        self.deleted_periods: list[dict[str, Any]] = []
         self.heating_start: dict[str, Any] = {}
         # Grønnsgrense for utilgjengelighet: korte devismart-blipp skal
         # ikke varsle — offline_since settes ved første observerte svikt,
@@ -166,7 +170,16 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             for p in raw
             if not (p.get("reached") is True and (p.get("duration_min") or 0) < 5)
         ]
+        # Status (rå/bekreftet) backfilles for punkter lagret før 0.14.0
+        for p in points:
+            if not p.get("status"):
+                p["status"] = (
+                    "bekreftet" if p.get("kilde") != "historikk" else "rå"
+                )
         self.heating_data = list(points[-HEATING_DATA_MAX_POINTS:])
+        # Slettede perioder: grunnlaget for at mining aldri henter inn
+        # slettede registreringer på nytt
+        self.deleted_periods = list((stored or {}).get("deleted", []))
         if len(points) != len(raw):
             await self._persist_heating_data()
             _LOGGER.info(
@@ -177,7 +190,9 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
 
     async def _persist_heating_data(self) -> None:
         try:
-            await self._data_store.async_save({"points": self.heating_data})
+            await self._data_store.async_save(
+                {"points": self.heating_data, "deleted": self.deleted_periods}
+            )
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lagre oppvarmingsdata: %s", self.entry.title, err)
 
@@ -293,6 +308,7 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "reached": reached,
             "sluttarsak": reason if not reached else "temp nådd",
             "kilde": "målt",
+            "status": "bekreftet",
             "location": track.get("location"),
         }
         self.heating_data.append(point)
@@ -483,9 +499,19 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 if oppdatert:
                     mined += 1
                     continue
+                # Ny økt: sjekk slettede perioder (skal aldri hentes inn
+                # på nytt) og eksisterende registreringer (ingen
+                # dobbeltregistrering av målt/ny-minet i samme periode)
+                s_end = s_start + timedelta(minutes=s.get("duration_min") or 0)
+                loc = mapping[CONF_LOCATION]
+                if self._period_overlap_deleted(s_start, s_end, loc):
+                    continue
+                if self._period_overlap_registered(s_start, s_end, loc):
+                    continue
                 s["start_ts"] = s_start.isoformat()
                 s["comfort_temp"] = None
                 s["reached"] = None
+                s["status"] = "rå"
                 s["location"] = mapping[CONF_LOCATION]
                 self.heating_data.append(s)
                 eksisterende.append(s_start)
@@ -502,10 +528,78 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             self.async_update_listeners()
 
     async def async_delete_heating_point(self, start_ts: str) -> bool:
-        """Slett ett registrert oppvarmingspunkt (web-UI)."""
+        """Slett ett registrert oppvarmingspunkt (web-UI).
+
+        Perioden huskes i et persistert register, slik at
+        historikk-utvinningen aldri henter den inn på nytt.
+        """
         for i, p in enumerate(self.heating_data):
             if p.get("start_ts") == start_ts:
                 del self.heating_data[i]
+                self._record_deleted_period(p)
+                await self._persist_heating_data()
+                self.async_update_listeners()
+                return True
+        return False
+
+    def _record_deleted_period(self, p: dict[str, Any]) -> None:
+        """Husk en slettet økts periode (persistert)."""
+        start = dt_util.parse_datetime(p.get("start_ts") or "")
+        if start is None:
+            return
+        dur = p.get("duration_min") or 0
+        self.deleted_periods.append(
+            {
+                "start_ts": p["start_ts"],
+                "end_ts": (start + timedelta(minutes=dur)).isoformat(),
+                "location": p.get("location"),
+                "kilde": p.get("kilde"),
+                "deleted_at": dt_util.now().isoformat(),
+            }
+        )
+        self.deleted_periods = self.deleted_periods[-DELETED_MAX_POINTS:]
+
+    def _period_overlap_deleted(self, s_start, s_end, location) -> bool:
+        """Sann hvis perioden kolliderer med en slettet registrering på stedet."""
+        tol = timedelta(minutes=15)
+        for d in self.deleted_periods:
+            if location and d.get("location") and d["location"] != location:
+                continue
+            d_start = dt_util.parse_datetime(d.get("start_ts") or "")
+            d_end = dt_util.parse_datetime(d.get("end_ts") or "")
+            if d_start is None or d_end is None:
+                continue
+            if s_start < d_end + tol and d_start - tol < s_end:
+                return True
+        return False
+
+    def _period_overlap_registered(self, s_start, s_end, location) -> bool:
+        """Sann hvis perioden allerede er dekket av en registrert økt.
+
+        Hindrer dobbeltregistrering: en økt funnet i historikken skal
+        ikke legges til hvis en eksisterende registrering (målt, minet
+        eller bekreftet) allerede dekker samme periode på stedet.
+        """
+        tol = timedelta(minutes=15)
+        for p in self.heating_data:
+            if location and p.get("location") and p["location"] != location:
+                continue
+            p_start = dt_util.parse_datetime(p.get("start_ts") or "")
+            if p_start is None:
+                continue
+            dur = p.get("duration_min") or 0
+            p_end = p_start + timedelta(minutes=dur)
+            if p_end <= p_start:
+                p_end = p_start + timedelta(minutes=60)
+            if s_start < p_end + tol and p_start - tol < s_end:
+                return True
+        return False
+
+    async def async_confirm_heating_point(self, start_ts: str) -> bool:
+        """Bekreft en registrering (rå → bekreftet)."""
+        for p in self.heating_data:
+            if p.get("start_ts") == start_ts:
+                p["status"] = "bekreftet"
                 await self._persist_heating_data()
                 self.async_update_listeners()
                 return True

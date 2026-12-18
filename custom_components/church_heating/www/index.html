@@ -124,6 +124,7 @@ let ACCESS_TOKEN = null;
 let DATA = null;
 let SORT = {key: "start_ts", dir: "desc"};
 let KIRKE_FILTER = "alle";
+let STATUS_FILTER = "alle";
 // Markerte rader (nøkler "entry_id|start_ts") — overlever sortering/filter
 let SELECTED = new Set();
 let CURRENT_KEYS = [];
@@ -207,6 +208,8 @@ function renderRegistrations() {
     .join("");
 
   let sessions = all.filter(s => KIRKE_FILTER === "alle" || kirkeOf(s) === KIRKE_FILTER);
+  for (const s of all) s.status = s.status || (s.kilde === "historikk" ? "rå" : "bekreftet");
+  sessions = sessions.filter(s => STATUS_FILTER === "alle" || s.status === STATUS_FILTER);
   const val = (s, key) => {
     if (key === "kirke") return kirkeOf(s);
     if (key === "kilde") return s.kilde === "historikk" ? "historikk" : "målt";
@@ -233,6 +236,8 @@ function renderRegistrations() {
       : '<span class="muted">—</span>';
     const kirkeEsc = kirkeOf(s).replace(/'/g, "\\'");
     const key = `${s.entry_id}|${s.start_ts}`;
+    const status = s.status || (s.kilde === "historikk" ? "rå" : "bekreftet");
+    const statusBadge = status === "bekreftet" ? badge("bekreftet", "ok") : badge("rå");
     return `<tr>
       <td><input type="checkbox" ${SELECTED.has(key) ? "checked" : ""} data-key="${key}" onclick="toggleRow(this)"></td>
       <td>${kirkeOf(s)}</td>
@@ -242,9 +247,9 @@ function renderRegistrations() {
       <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
       <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` <span class="muted">(snitt ${num(s.outdoor_avg)})</span>` : ""}</td>
       <td>${num(s.wind_avg)}</td>
-      <td>${kilde} ${reached}${s.sluttarsak && s.reached !== true ? badge(s.sluttarsak, "fail") : ""}</td>
+      <td>${kilde} ${statusBadge} ${reached}${s.sluttarsak && s.reached !== true ? badge(s.sluttarsak, "fail") : ""}</td>
       <td>${ev}</td>
-      <td><button class="ghost" style="color:#f87171" onclick="confirmDeleteSession('${s.entry_id}', '${s.start_ts}', '${kirkeEsc}', '${fmtTs(s.start_ts)}')">Slett</button></td>
+      <td>${status === "rå" ? `<button class="ghost" onclick="confirmPoint('${s.entry_id}', '${s.start_ts}')">✓ Bekreft</button>` : ""} <button class="ghost" style="color:#f87171" onclick="confirmDeleteSession('${s.entry_id}', '${s.start_ts}', '${kirkeEsc}', '${fmtTs(s.start_ts)}')">Slett</button></td>
     </tr>`;
   }).join("");
 
@@ -277,6 +282,13 @@ function renderRegistrations() {
       <label>Filtrer etter kirke
         <select onchange="setKirkeFilter(this.value)">${kirkeOptions}</select>
       </label>
+      <label>Status
+        <select onchange="setStatusFilter(this.value)">
+          <option value="alle" ${STATUS_FILTER === "alle" ? "selected" : ""}>Alle</option>
+          <option value="rå" ${STATUS_FILTER === "rå" ? "selected" : ""}>Rå</option>
+          <option value="bekreftet" ${STATUS_FILTER === "bekreftet" ? "selected" : ""}>Bekreftede</option>
+        </select>
+      </label>
       <span class="muted" style="font-size:.8rem">Klikk på kolonneoverskriftene for å sortere. Nyeste først som standard.</span>
       ${SELECTED.size ? `<button class="destructive" onclick="confirmDeleteSelected()">🗑 Slett markerte (${SELECTED.size})</button>` : ""}
     </div>
@@ -301,6 +313,20 @@ function setSort(key) {
 function setKirkeFilter(val) {
   KIRKE_FILTER = val;
   renderRegistrations();
+}
+
+function setStatusFilter(val) {
+  STATUS_FILTER = val;
+  renderRegistrations();
+}
+
+async function confirmPoint(entryId, startTs) {
+  await apiFetch("/api/church_heating/confirm_point", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({entry_id: entryId, start_ts: startTs}),
+  });
+  load();
 }
 
 /* ---------- Merking og gruppesletting ---------- */

@@ -27,6 +27,9 @@ UNIT_TEMP = "°C"
 
 # Maks antall oppvarmingsmålinger som beholdes per entry
 HEATING_DATA_MAX_POINTS = 200
+# Persistert register over slettede perioder — hindrer at mining
+# henter inn slettede registreringer på nytt
+DELETED_MAX_POINTS = 200
 
 # Standard ettervarme etter arrangementslutt, pr sted (minutter)
 DEFAULT_DELAY_OFF_MINUTES = 60.0

@@ -468,9 +468,65 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                     except (TypeError, ValueError):
                         w = None
                     wx.append((st.last_updated, t, w))
+            # SATT TEMPERATUR SOM UTLØSER: climate-entitetens settpunkt
+            # (attributes.temperature, forward-fill) oppdateres uavhengig
+            # av hvem som endrer den — integrasjon, DeviReg eller manuell
+            # justering. Perioder der settpunktet er hevet over øko-nivå
+            # er oppvarmingsperioder; kun økter som ligger i/overlapper
+            # en slik periode hentes inn som historiske datapunkt.
+            try:
+                eco = float(mapping.get(CONF_ECO_TEMP, 10.0))
+            except (TypeError, ValueError):
+                eco = 10.0
+            terskel = eco + 3.0
+            hevede = []  # (t0, t1, settpunkt)
+            periode_start = None
+            periode_sp = None
+            for st in states.get(climate, []):
+                try:
+                    v = float(st.attributes.get("temperature"))
+                except (TypeError, ValueError):
+                    continue
+                hevet = v > terskel
+                if hevet and periode_start is None:
+                    periode_start = st.last_updated
+                    periode_sp = v
+                elif not hevet and periode_start is not None:
+                    hevede.append((periode_start, st.last_updated, periode_sp))
+                    periode_start = None
+            if periode_start is not None:
+                hevede.append((periode_start, now, periode_sp))
+            if not hevede:
+                continue
+            _LOGGER.debug(
+                "%s/%s: %d perioder med hevet settpunkt (> %.1f °C)",
+                self.entry.title,
+                mapping[CONF_LOCATION],
+                len(hevede),
+                terskel,
+            )
+            tol = timedelta(minutes=10)
             for s in extract_sessions(indoor, wx):
                 s_start = s.pop("_start_dt")
                 s.pop("_end_dt", None)
+                # Kun økter i/med overlapp mot en hevet-settpunkt-periode
+                s_end = s_start + timedelta(minutes=s.get("duration_min") or 0)
+                match = next(
+                    (
+                        (a, b, spv)
+                        for a, b, spv in hevede
+                        if s_start < b + tol and a - tol < s_end
+                    ),
+                    None,
+                )
+                if match is None:
+                    continue
+                # Settpunktet i perioden gir måltemp og «temp nådd»-status
+                s["comfort_temp"] = match[2]
+                s["reached"] = (
+                    s.get("indoor_end") is not None
+                    and s["indoor_end"] >= match[2] - 0.5
+                )
                 # Koble eksisterende punkter til denne økten. Samme
                 # starttid KAN tilhøre et annet sted (samtidig oppvarming),
                 # så inntemp ved start må også stemme (±0,5 °C) — samme
@@ -509,8 +565,6 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 if self._period_overlap_registered(s_start, s_end, loc):
                     continue
                 s["start_ts"] = s_start.isoformat()
-                s["comfort_temp"] = None
-                s["reached"] = None
                 s["status"] = "rå"
                 s["location"] = mapping[CONF_LOCATION]
                 self.heating_data.append(s)

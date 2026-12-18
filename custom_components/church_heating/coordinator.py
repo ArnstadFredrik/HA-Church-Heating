@@ -384,33 +384,43 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             )
 
     async def _query_states(self, entity_ids: list[str], start, end):
-        """Recorder-søk per entitet (state_changes_during_period tar én og én).
+        """Recorder-søk per entitet — ALLE tilstandsrader inkl. attributtendringer.
 
-        Returnerer {entity_id: [State, …]}. Attributtendringer (f.eks.
-        current_temperature) kommer med siden funksjonen ikke filtrerer
-        på signifikante endringer.
+        Bruker get_significant_states med significant_changes_only=False:
+        state_changes_during_period returnerer bare rader der selve
+        state-verdien endret seg — settpunkt-/inntemp-endringer (attri-
+        better) mens entiteten forblir i «heat» ville gått tapt, og
+        oppvarmingsøkter som aldri bytter modus ville aldri blitt funnet.
         """
         try:
             from homeassistant.components.recorder import get_instance
             from homeassistant.components.recorder.history import (
-                state_changes_during_period,
+                get_significant_states,
             )
         except ImportError:
             return {}
         inst = get_instance(self.hass)
-        out: dict[str, Any] = {}
-        for eid in entity_ids:
-            try:
-                rows = await inst.async_add_executor_job(
-                    partial(state_changes_during_period, self.hass, start, end, eid)
+        try:
+            rows = await inst.async_add_executor_job(
+                partial(
+                    get_significant_states,
+                    self.hass,
+                    start,
+                    end,
+                    entity_ids,
+                    significant_changes_only=False,
+                    no_attributes=False,
                 )
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "%s: recorder-søk feilet for %s: %s", self.entry.title, eid, err
-                )
-                continue
-            out[eid] = rows.get(eid, [])
-        return out
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "%s: recorder-søk feilet for %s: %s",
+                self.entry.title,
+                entity_ids,
+                err,
+            )
+            return {}
+        return {eid: rows.get(eid, []) for eid in entity_ids}
 
     async def _mine_history(self) -> None:
         """Utvinn oppvarmingsøkter fra recorder-historikk (klima + vær).

@@ -92,7 +92,7 @@ class _ChurchHeatingBase(CoordinatorEntity[ChurchHeatingCoordinator], SensorEnti
             name=mapping[CONF_LOCATION],
             manufacturer="Kirkevarme",
             model="Varmestyrt sted",
-            via_device=(DOMAIN, entry.entry_id),
+            via_device_id=(DOMAIN, entry.entry_id),
         )
 
     def _state(self) -> dict[str, Any] | None:

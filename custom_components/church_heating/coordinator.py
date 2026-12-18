@@ -455,10 +455,29 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             for s in extract_sessions(indoor, wx):
                 s_start = s.pop("_start_dt")
                 s.pop("_end_dt", None)
-                # dedupe: økt allerede registrert (målt eller minet) ±15 min?
-                if any(
-                    abs((e - s_start).total_seconds()) < 900 for e in eksisterende
-                ):
+                # Målte punkter (±15 min) skal ikke dupliseres
+                er_malt = any(
+                    p.get("kilde") != "historikk"
+                    and (e := dt_util.parse_datetime(p.get("start_ts"))) is not None
+                    and abs((e - s_start).total_seconds()) < 900
+                    for p in self.heating_data
+                )
+                if er_malt:
+                    continue
+                # Eksisterende minet punkt med samme start: oppdater det —
+                # en pågående økt vokser da med over restarts
+                oppdatert = False
+                for p in self.heating_data:
+                    if p.get("kilde") != "historikk":
+                        continue
+                    e = dt_util.parse_datetime(p.get("start_ts"))
+                    if e is not None and abs((e - s_start).total_seconds()) < 900:
+                        p.update(s)
+                        p["start_ts"] = s_start.isoformat()
+                        oppdatert = True
+                        break
+                if oppdatert:
+                    mined += 1
                     continue
                 s["start_ts"] = s_start.isoformat()
                 s["comfort_temp"] = None

@@ -6,6 +6,7 @@ panel i sidepanelet og HTTP-API under /api/church_heating/.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from homeassistant.components import frontend
@@ -17,6 +18,12 @@ from . import http as church_heating_http
 PANEL_URL_PATH = "church_heating"
 PANEL_TITLE = "Kirkevarme-admin"
 PANEL_ICON = "mdi:radiator"
+
+# Versjoneres i URL-en (?v=x.y.z) så HAs service worker / browser-cache
+# aldri serverer en gammel panel.js — hver release gir en ny URL
+_PANEL_VERSION = json.loads(
+    (Path(__file__).parent / "manifest.json").read_text(encoding="utf-8")
+)["version"]
 
 
 async def async_setup_web_ui(hass: HomeAssistant) -> None:
@@ -36,7 +43,7 @@ async def async_setup_web_ui(hass: HomeAssistant) -> None:
             "_panel_custom": {
                 "name": "church-heating-admin-panel",
                 "embed_iframe": True,
-                "module_url": f"/{PANEL_URL_PATH}/www/panel.js",
+                "module_url": f"/{PANEL_URL_PATH}/www/panel.js?v={_PANEL_VERSION}",
                 "url_path": f"/{PANEL_URL_PATH}/www/index.html",
                 "sidebar_title": PANEL_TITLE,
                 "sidebar_icon": PANEL_ICON,

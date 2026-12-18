@@ -165,7 +165,7 @@ function showTab(tab) {
 const fmtTs = s => s ? s.replace("T", " ").slice(0, 16) : "—";
 const num = v => v === null || v === undefined ? "—" : Number(v).toLocaleString("no-NO", {maximumFractionDigits: 1});
 const hours = min => num(Math.round(min / 60 * 2) / 2) + " h";
-const kirkeOf = s => s.location || (s.event && s.event.location) || "Uten tilknytning";
+const kirkeOf = s => s.location || "—";
 
 async function load() {
   const statusEl = document.getElementById("status");

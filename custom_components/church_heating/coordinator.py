@@ -455,27 +455,31 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             for s in extract_sessions(indoor, wx):
                 s_start = s.pop("_start_dt")
                 s.pop("_end_dt", None)
-                # Målte punkter (±15 min) skal ikke dupliseres
-                er_malt = any(
-                    p.get("kilde") != "historikk"
-                    and (e := dt_util.parse_datetime(p.get("start_ts"))) is not None
-                    and abs((e - s_start).total_seconds()) < 900
-                    for p in self.heating_data
-                )
-                if er_malt:
-                    continue
-                # Eksisterende minet punkt med samme start: oppdater det —
-                # en pågående økt vokser da med over restarts
+                # Koble eksisterende punkter til denne økten. Samme
+                # starttid KAN tilhøre et annet sted (samtidig oppvarming),
+                # så inntemp ved start må også stemme (±0,5 °C) — samme
+                # serie re-utvinnes fra samme recorder-data.
+                def _samme_okkt(p):
+                    e = dt_util.parse_datetime(p.get("start_ts"))
+                    if e is None or abs((e - s_start).total_seconds()) >= 900:
+                        return False
+                    a, b = p.get("indoor_start"), s.get("indoor_start")
+                    return a is None or b is None or abs(a - b) < 0.5
+
                 oppdatert = False
                 for p in self.heating_data:
-                    if p.get("kilde") != "historikk":
+                    if not _samme_okkt(p):
                         continue
-                    e = dt_util.parse_datetime(p.get("start_ts"))
-                    if e is not None and abs((e - s_start).total_seconds()) < 900:
+                    p["location"] = mapping[CONF_LOCATION]
+                    if p.get("kilde") == "historikk":
+                        # Minet punkt: oppdater med nyere/fullstendigere
+                        # data — en pågående økt vokser med over restarts
                         p.update(s)
                         p["start_ts"] = s_start.isoformat()
-                        oppdatert = True
-                        break
+                        p["location"] = mapping[CONF_LOCATION]
+                    # Målte punkter dupliseres aldri, men får sted utfylt
+                    oppdatert = True
+                    break
                 if oppdatert:
                     mined += 1
                     continue

@@ -103,46 +103,45 @@ class ChurchHeatingDataView(HomeAssistantView):
                 key=lambda p: p.get("start_ts") or "",
                 reverse=True,
             )
-            # Berik hver økt: stopptid + kryssreferanse mot kalenderen
+            # Berik hver økt: stopptid + tidsbasert kalenderkobling.
+            # Kirke-koblingen kommer fra location (satt ved kilden ut fra
+            # klima-entitetens stedsmapping); kalender-koblingen er
+            # uavhengig: arrangement som overlapper økten eller starter
+            # rett etter (innen 6 t — forvarming som ble ferdig tidlig).
             events = obj.data or []
             for s in sessions:
                 start = dt_util.parse_datetime(s.get("start_ts"))
                 if start is None:
                     continue
                 dur = s.get("duration_min") or 0
-                s["end_ts"] = (start + timedelta(minutes=dur)).isoformat()
+                end = start + timedelta(minutes=dur)
+                s["end_ts"] = end.isoformat()
                 if s.get("event"):
+                    continue
+                loc = s.get("location")
+                if not loc:
                     continue
                 kandidater = []
                 for m in merged.get(CONF_MAPPINGS, []):
-                    if s.get("location") and s["location"] != m[CONF_LOCATION]:
+                    if m[CONF_LOCATION] != loc:
                         continue
-                    delay = timedelta(
-                        minutes=float(m.get(CONF_DELAY_OFF_MINUTES, 60.0))
-                    )
                     for ev in events or []:
                         if not location_matches(m[CONF_LOCATION], ev.location or ""):
                             continue
-                        # Forvarming: økten varmer for det første
-                        # arrangementet som starter etter øktstart —
-                        # innen 36 t (maks øktid). Lang forvarming (lenger
-                        # enn lead) skal også fanges.
-                        if ev.start >= start and (
-                            ev.start - start
-                        ) <= timedelta(hours=36):
-                            kandidater.append((ev.start, ev, m))
-                        # Økt som starter under/seint i arrangementet
-                        # (ettervarme, forlenget komfort)
-                        elif ev.start <= start <= (ev.end + delay):
-                            kandidater.append((ev.start, ev, m))
+                        # Overlapp: arrangementet ligger inne i
+                        # oppvarmingsperioden (uansett retning)
+                        if ev.start <= end and ev.end >= start:
+                            kandidater.append((ev.start, ev))
+                        # Rett etter oppvarmingen (forvarming ferdig tidlig)
+                        elif end <= ev.start <= end + timedelta(hours=6):
+                            kandidater.append((ev.start, ev))
                 if kandidater:
                     kandidater.sort(key=lambda t: t[0])
-                    _, ev, m = kandidater[0]
+                    _, ev = kandidater[0]
                     s["event"] = {
                         "summary": ev.summary,
                         "start": ev.start.isoformat(),
                         "end": ev.end.isoformat(),
-                        "location": m[CONF_LOCATION],
                     }
             entries.append(
                 {

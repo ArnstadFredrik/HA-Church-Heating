@@ -190,11 +190,12 @@ function renderRegistrations() {
       const ev = s.event
         ? `<div class="ev">${s.event.summary}</div><div class="evtime">arr. ${fmtTs(s.event.start)}</div>`
         : "—";
+      const varighet = `<span title="${num(s.duration_min)} min">${num(Math.round(s.duration_min / 60 * 2) / 2)} h</span>`;
       return `<tr>
         <td>${kirkeOf(s)}</td>
         <td>${fmtTs(s.start_ts)}</td>
         <td>${fmtTs(s.end_ts)}</td>
-        <td>${num(s.duration_min)} min</td>
+        <td>${varighet}</td>
         <td>${num(s.indoor_start)} → ${num(s.indoor_end)} °C</td>
         <td>${num(s.outdoor_temp)}${s.outdoor_avg !== undefined && s.outdoor_avg !== null ? ` (snitt ${num(s.outdoor_avg)})` : ""}</td>
         <td>${num(s.wind_avg)}</td>
@@ -218,7 +219,7 @@ function renderRegistrations() {
       </label>
       <table>
         <tr>
-          ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet")}
+          ${th("kirke", "Kirke")}${th("start_ts", "Start")}${th("end_ts", "Stopp")}${th("duration_min", "Varighet (h)")}
           ${th("indoor_start", "Inntemp")}${th("outdoor_temp", "Utetemp")}${th("wind_avg", "Vind")}
           ${th("kilde", "Kilde/status")}${th("event", "Kalender")}<th></th>
         </tr>

@@ -179,6 +179,7 @@ class ChurchHeatingSettingsView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         body = await request.json()
+        hass: HomeAssistant = request.app["hass"]
         coordinator = _coordinator(request, body.get("entry_id"))
         if coordinator is None:
             return web.json_response({"error": "ukjent entry"}, status=404)

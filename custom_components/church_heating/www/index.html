@@ -291,6 +291,7 @@ function renderRegistrations() {
       </label>
       <span class="muted" style="font-size:.8rem">Klikk på kolonneoverskriftene for å sortere. Nyeste først som standard.</span>
       ${SELECTED.size ? `<button class="destructive" onclick="confirmDeleteSelected()">🗑 Slett markerte (${SELECTED.size})</button>` : ""}
+      ${mergeable() ? `<button onclick="confirmMergeSelected()">⧉ Slå sammen ${SELECTED.size}</button>` : ""}
     </div>
     <table>
       <thead><tr>
@@ -386,6 +387,53 @@ function toggleAll(cb) {
   if (cb.checked) for (const k of CURRENT_KEYS) SELECTED.add(k);
   else for (const k of CURRENT_KEYS) SELECTED.delete(k);
   renderRegistrations();
+}
+
+function mergeable() {
+  // Sammenslåing krever >=2 markerte rader fra samme kirke
+  if (SELECTED.size < 2) return false;
+  const kirker = new Set();
+  for (const e of DATA) {
+    for (const s of e.sessions) {
+      if (SELECTED.has(`${e.entry_id}|${s.start_ts}`)) kirker.add(kirkeOf(s));
+    }
+  }
+  return kirker.size === 1;
+}
+
+function confirmMergeSelected() {
+  const n = SELECTED.size;
+  if (n < 2) return;
+  const kirker = new Set();
+  const tsListe = [];
+  let entryId = null;
+  let tidligst = null, senest = null;
+  for (const e of DATA) {
+    for (const s of e.sessions) {
+      const key = `${e.entry_id}|${s.start_ts}`;
+      if (SELECTED.has(key)) {
+        kirker.add(kirkeOf(s));
+        entryId = e.entry_id;
+        tsListe.push(s.start_ts);
+        if (!tidligst || s.start_ts < tidligst) tidligst = s.start_ts;
+        if (!senest || (s.end_ts || "") > senest) senest = s.end_ts || s.start_ts;
+      }
+    }
+  }
+  openDialog(
+    "Slå sammen registreringer?",
+    `Slår sammen <b>${n}</b> registreringer for <b>${[...kirker][0]}</b> (${fmtTs(tidligst)} → ${fmtTs(senest)}) til én økt. Temp-område blir start→høyeste sluttemp, utetemp/vind blir varighetsvektet snitt. Sammenslåtte økter bekreftes automatisk.`,
+    `Slå sammen ${n}`,
+    async () => {
+      await apiFetch("/api/church_heating/merge_points", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({entry_id: entryId, start_ts: tsListe}),
+      });
+      SELECTED.clear();
+      load();
+    }
+  );
 }
 
 function confirmDeleteSelected() {

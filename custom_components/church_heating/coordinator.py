@@ -46,7 +46,7 @@ from .const import (
 from .heating_model import estimate_minutes as model_estimate_minutes
 from .heating_model import extract_sessions
 from .ics import Event, parse_events
-from .schedule import compute_state, evaluate_reported, valid_stored_states
+from .schedule import compute_state, evaluate_reported, location_matches, valid_stored_states
 
 MANUAL_EVENT = "church_heating_manual_change"
 DELIVERY_EVENT = "church_heating_delivery_issue"
@@ -210,6 +210,120 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             or (not p.get("status") and p.get("kilde") != "historikk")
         ]
 
+    def _crossref_event(
+        self, location: str | None, s_start, s_end
+    ) -> dict[str, Any] | None:
+        """Tidsbasert kalenderkobling for en økt (samme sted).
+
+        Arrangement som overlapper økten, eller starter rett etter
+        (innen 6 t). Koblingen PERSISTERES på punktet mens arrangementet
+        fortsatt er synlig i feeden — feeden sletter gamle avtaler, og
+        da skal lenken allerede være lagret.
+        """
+        if not location:
+            return None
+        for m in self.mappings:
+            if m[CONF_LOCATION] != location:
+                continue
+            kandidater = []
+            for ev in self.data or []:
+                if not location_matches(m[CONF_LOCATION], ev.location or ""):
+                    continue
+                if ev.start <= s_end and ev.end >= s_start:
+                    kandidater.append((ev.start, ev))
+                elif s_end <= ev.start <= s_end + timedelta(hours=6):
+                    kandidater.append((ev.start, ev))
+            if kandidater:
+                kandidater.sort(key=lambda t: t[0])
+                _, ev = kandidater[0]
+                return {
+                    "summary": ev.summary,
+                    "start": ev.start.isoformat(),
+                    "end": ev.end.isoformat(),
+                }
+        return None
+
+    async def async_merge_points(self, start_ts_list: list[str]) -> int:
+        """Slå sammen registrerte økt-deler til én økt.
+
+        Typisk bruk: integrasjonen har delt én oppvarming i påfølgende
+        perioder (f.eks. 10→19 og 19,5→20,5). Alle deler må tilhøre
+        samme sted. Returnerer antall sammenslåtte deler (0 = feil).
+        """
+        if len(start_ts_list) < 2:
+            return 0
+        punkter = [
+            p for p in self.heating_data if p.get("start_ts") in start_ts_list
+        ]
+        if len(punkter) < 2:
+            return 0
+        steder = {p.get("location") for p in punkter if p.get("location")}
+        if len(steder) > 1:
+            return 0
+        punkter.sort(key=lambda p: p.get("start_ts") or "")
+
+        def _slutt(p: dict[str, Any]):
+            s = dt_util.parse_datetime(p.get("start_ts") or "")
+            if s is None:
+                return None
+            return s + timedelta(minutes=p.get("duration_min") or 0)
+
+        basis = dict(punkter[0])
+        start_dt = dt_util.parse_datetime(basis["start_ts"])
+        slutter = [_slutt(p) for p in punkter]
+        slutter = [s for s in slutter if s is not None]
+        if start_dt is None or not slutter:
+            return 0
+        siste_slutt = max(slutter)
+        basis["duration_min"] = round(
+            (siste_slutt - start_dt).total_seconds() / 60, 1
+        )
+        starter = [p.get("indoor_start") for p in punkter if p.get("indoor_start") is not None]
+        ender = [p.get("indoor_end") for p in punkter if p.get("indoor_end") is not None]
+        if starter:
+            basis["indoor_start"] = min(starter)
+        if ender:
+            basis["indoor_end"] = max(ender)
+        # Utetemp/vind: varighetsvektet snitt
+        tot = sum(p.get("duration_min") or 0 for p in punkter) or 1
+        for nokkel in ("outdoor_temp", "outdoor_avg", "wind_avg"):
+            verdier = [
+                (p.get(nokkel), p.get("duration_min") or 0)
+                for p in punkter
+                if p.get(nokkel) is not None
+            ]
+            if verdier:
+                basis[nokkel] = round(
+                    sum(v * w for v, w in verdier) / sum(w for _, w in verdier), 1
+                )
+        basis["plateau"] = any(p.get("plateau") for p in punkter)
+        basis["reached"] = any(p.get("reached") for p in punkter)
+        if not basis.get("comfort_temp"):
+            for p in reversed(punkter):
+                if p.get("comfort_temp") is not None:
+                    basis["comfort_temp"] = p["comfort_temp"]
+                    break
+        basis["kilde"] = (
+            "målt" if any(p.get("kilde") == "målt" for p in punkter) else "historikk"
+        )
+        basis["status"] = "bekreftet"  # brukersammenslått = kuratert
+        if not basis.get("event"):
+            basis["event"] = next(
+                (p.get("event") for p in punkter if p.get("event")), None
+            )
+        # Fjern delene (IKKE i slett-registret — de er slått sammen, ikke slettet;
+        # periode-overlappsvakten hindrer at miningen gjenoppbygger dem)
+        for p in punkter:
+            if p.get("start_ts") != basis["start_ts"]:
+                self.heating_data.remove(p)
+        for i, p in enumerate(self.heating_data):
+            if p.get("start_ts") == basis["start_ts"]:
+                self.heating_data[i] = basis
+                break
+        await self._persist_heating_data()
+        self.async_update_listeners()
+        return len(punkter)
+
     def forecast_at(self, weather_entity: str, when):
         """Nærmeste prognoserad (temp, vind) for et tidspunkt — eller None."""
         best, best_dt = None, None
@@ -325,6 +439,12 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
             "status": "bekreftet",
             "location": track.get("location"),
         }
+        # Kalenderkobling persisteres mens arrangementet fortsatt er synlig
+        ev = self._crossref_event(
+            track.get("location"), track["start_ts"], dt_util.now()
+        )
+        if ev:
+            point["event"] = ev
         self.heating_data.append(point)
         self.heating_start.pop(entity_id, None)
         self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
@@ -551,6 +671,11 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                     s.get("indoor_end") is not None
                     and s["indoor_end"] >= match[2] - 0.5
                 )
+                # Kalenderkobling persisteres mens arrangementet fortsatt
+                # er synlig i feeden
+                ev = self._crossref_event(mapping[CONF_LOCATION], s_start, s_end)
+                if ev:
+                    s["event"] = ev
                 # Koble eksisterende punkter til denne økten. Samme
                 # starttid KAN tilhøre et annet sted (samtidig oppvarming),
                 # så inntemp ved start må også stemme (±0,5 °C) — samme
@@ -594,13 +719,29 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
                 self.heating_data.append(s)
                 eksisterende.append(s_start)
                 mined += 1
-        if mined:
+        # Backfill: fyll kalenderlenke på punkter som mangler den —
+        # lenken kan bare fanges mens arrangementet fortsatt er i feeden
+        backfill = 0
+        for p in self.heating_data:
+            if p.get("event") or not p.get("location"):
+                continue
+            p_start = dt_util.parse_datetime(p.get("start_ts") or "")
+            if p_start is None:
+                continue
+            p_end = p_start + timedelta(minutes=p.get("duration_min") or 0)
+            ev = self._crossref_event(p["location"], p_start, p_end)
+            if ev:
+                p["event"] = ev
+                backfill += 1
+        if mined or backfill:
             self.heating_data[:] = self.heating_data[-HEATING_DATA_MAX_POINTS:]
             await self._persist_heating_data()
             _LOGGER.info(
-                "%s: minet %d oppvarmingsøkter fra historikk (%d punkter totalt)",
+                "%s: minet %d oppvarmingsøkter fra historikk, %d kalenderlenker "
+                "(%d punkter totalt)",
                 self.entry.title,
                 mined,
+                backfill,
                 len(self.heating_data),
             )
             self.async_update_listeners()

@@ -246,6 +246,26 @@ class ChurchHeatingDeletePointView(HomeAssistantView):
         return web.json_response({"deleted": deleted}, status=200 if deleted else 404)
 
 
+class ChurchHeatingMergePointsView(HomeAssistantView):
+    """Slå sammen markerte økt-deler til én registrering."""
+
+    url = f"{BASE_URL}/merge_points"
+    name = "api:church_heating:merge_points"
+    requires_auth = True
+    methods = ["POST"]
+
+    async def post(self, request: web.Request) -> web.Response:
+        body = await request.json()
+        coordinator = _coordinator(request, body.get("entry_id"))
+        ts_liste = body.get("start_ts")
+        if coordinator is None or not isinstance(ts_liste, list):
+            return web.json_response({"error": "ukjent entry eller start_ts"}, status=404)
+        merged = await coordinator.async_merge_points(ts_liste)
+        return web.json_response(
+            {"merged": merged}, status=200 if merged else 400
+        )
+
+
 class ChurchHeatingConfirmPointView(HomeAssistantView):
     """Bekreft en registrering (rå → bekreftet) — eller tilbake til rå."""
 
@@ -323,6 +343,7 @@ def async_register_http_views(hass: HomeAssistant) -> None:
     hass.http.register_view(ChurchHeatingDataView())
     hass.http.register_view(ChurchHeatingSettingsView())
     hass.http.register_view(ChurchHeatingDeletePointView())
+    hass.http.register_view(ChurchHeatingMergePointsView())
     hass.http.register_view(ChurchHeatingDeleteMinedView())
     hass.http.register_view(ChurchHeatingConfirmPointView())
     hass.http.register_view(ChurchHeatingRestoreDeletedView())

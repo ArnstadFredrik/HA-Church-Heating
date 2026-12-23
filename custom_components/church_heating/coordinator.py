@@ -196,18 +196,22 @@ class ChurchHeatingCoordinator(DataUpdateCoordinator[list[Event]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("%s: kunne ikke lagre oppvarmingsdata: %s", self.entry.title, err)
 
-    def confirmed_sessions(self) -> list[dict[str, Any]]:
+    def confirmed_sessions(self, location: str | None = None) -> list[dict[str, Any]]:
         """Kun bekreftede registreringer — datakilden for estimatene.
 
         Målte økter er alltid bekreftet; historikkøkter må bekreftes i
         admin-UI før de teller. Rå registreringer skal aldri drive
-        estimatet alene.
+        estimatet alene. Med location angitt returneres kun økter fra
+        det stedet — Hidra sin rate skal ikke drive Bakke sitt estimat.
         """
         return [
             p
             for p in self.heating_data
-            if p.get("status") == "bekreftet"
-            or (not p.get("status") and p.get("kilde") != "historikk")
+            if (
+                p.get("status") == "bekreftet"
+                or (not p.get("status") and p.get("kilde") != "historikk")
+            )
+            and (location is None or p.get("location") == location)
         ]
 
     def _crossref_event(
